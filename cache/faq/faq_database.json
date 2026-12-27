@@ -1,0 +1,139 @@
+[
+  {
+    "faq_id": "FAQ001",
+    "category": "General MBBS Abroad",
+    "question": "What is MBBS abroad?",
+    "alternative_questions": [
+      "What does studying MBBS abroad mean?",
+      "What is a foreign MBBS degree?",
+      "What does MBBS abroad involve for Indian students?"
+    ],
+    "answer": "MBBS abroad means completing your first medical qualification at a medical university outside India. The degree may have a different title in that country, such as an MD, but its status depends on the country's education and licensing system.\n\nIf you intend to practise in India, the qualification and your course must satisfy the rules applicable to your admission cohort. You must also complete the applicable Indian screening or licensing process and registration requirements. A foreign degree by itself does not give an automatic right to practise in India.",
+    "faq_type": "GENERAL_STATIC",
+    "source_urls": [
+      "https://nmc.org.in/page/equivalence-of-foreign-medical-qualification",
+      "https://www.nmc.org.in/wp-content/uploads/2026/07/5.2-Frequently-Asked-Questions-on-FMGL-Regulations-dated-22nd-February-2022.pdf",
+      "https://nbe.edu.in/IB/FMGE%20october%202026%20information%20bulletin%20v2.2.pdf"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "VERIFIED",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  },
+  {
+    "faq_id": "FAQ002",
+    "category": "General MBBS Abroad",
+    "question": "Why do Indian students choose MBBS abroad?",
+    "alternative_questions": [
+      "What are the reasons for studying MBBS abroad?",
+      "Why do students go abroad for MBBS?",
+      "What makes MBBS abroad attractive?"
+    ],
+    "answer": "Students consider medical study abroad for different reasons, including limited competition for government seats in India, the cost of some private colleges, or personal interest in studying overseas. These are motivations, not proof that a particular foreign programme is affordable or academically suitable.\n\nCompare the full cost, clinical training, language, university status, student support and the requirements for practising in the country where you hope to work. If you plan to return to India, check the current NMC rules before paying any deposit.",
+    "faq_type": "GENERAL_STATIC",
+    "source_urls": [
+      "https://www.nmc.org.in/wp-content/uploads/2026/07/5.2-Frequently-Asked-Questions-on-FMGL-Regulations-dated-22nd-February-2022.pdf",
+      "https://nbe.edu.in/IB/FMGE%20october%202026%20information%20bulletin%20v2.2.pdf",
+      "https://studyabroad.careers360.com/articles/hidden-costs-in-mbbs-abroad",
+      "https://www.collegedekho.com/articles/challenges-indian-students-face-while-pursuing-mbbs-abroad"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "NEEDS_REVIEW",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  },
+  {
+    "faq_id": "FAQ003",
+    "category": "General MBBS Abroad",
+    "question": "Is studying MBBS abroad worth it?",
+    "alternative_questions": [
+      "Is MBBS abroad a good option?",
+      "Should I do MBBS abroad?",
+      "Is a foreign MBBS degree worth the money?"
+    ],
+    "answer": "There is no universal answer. It depends on the specific university, the quality and extent of clinical training, total cost, language, student support and where you intend to practise.\n\nIf you plan to return to India, verify that the programme meets the NMC requirements applicable to your admission cohort and understand the licensing and registration pathway. Do not rely on an agent's assurance or a promise of admission, a licence or a job.",
+    "faq_type": "GENERAL_STATIC",
+    "source_urls": [
+      "https://nbe.edu.in/IB/FMGE%20JUNE%202026%20information%20bulletin.pdf",
+      "https://www.nmc.org.in/MCIRest/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FLatestNews%2FAdveisry_merged_admninforeignUniv.pdf",
+      "https://www.nmc.org.in/wp-content/uploads/2026/07/5.2-Frequently-Asked-Questions-on-FMGL-Regulations-dated-22nd-February-2022.pdf"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "NEEDS_REVIEW",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  },
+  {
+    "faq_id": "FAQ004",
+    "category": "General MBBS Abroad",
+    "question": "How many years does MBBS abroad take?",
+    "alternative_questions": [
+      "What is the duration of MBBS abroad?",
+      "How long is a foreign MBBS course?",
+      "Is MBBS abroad 6 years?"
+    ],
+    "answer": "The duration depends on the country and university. For students covered by the Foreign Medical Graduate Licentiate Regulations, 2021, the Indian pathway includes a foreign medical course of at least 54 months and an internship of at least 12 months at the same foreign medical institution. The regulations also specify other conditions, including English as the medium of instruction and local-country registration/licensure.\n\nDo not treat 5.5 years as the complete time needed to become licensed in India. Additional Indian internship and licensing requirements may apply, and the applicable examination pathway must be checked against current NMC/NBEMS notices for the student's cohort.",
+    "faq_type": "REGULATION_CONTEXT",
+    "source_urls": [
+      "https://www.nmc.org.in/ActivitiWebClient/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FNmcGazette%2F231275.pdf",
+      "https://www.nmc.org.in/MCIRest/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FLatestNews%2F20220222165635.pdf",
+      "https://nta.gov.in/cms/uploads/neet_Information_Bulletin_2026_6aee60b758.pdf",
+      "https://nmc.org.in/page/rules-regulations-rules-regulations-nmc",
+      "https://www.nmc.org.in/wp-content/uploads/2026/07/5.2-Frequently-Asked-Questions-on-FMGL-Regulations-dated-22nd-February-2022.pdf",
+      "https://www.nmc.org.in/MCIRest/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FLatestNews%2FMergedPublicNotice_FMG_18_3_26.pdf"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "VERIFIED",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  },
+  {
+    "faq_id": "FAQ005",
+    "category": "General MBBS Abroad",
+    "question": "What is the difference between MBBS in India and MBBS abroad?",
+    "alternative_questions": [
+      "How is MBBS abroad different from MBBS in India?",
+      "MBBS India vs abroad: what changes?",
+      "Which is better, MBBS in India or abroad?"
+    ],
+    "answer": "The route, curriculum, fees, clinical exposure and licensing process can differ. In India, undergraduate medical admission is through NEET-based processes and the applicable counselling system. Abroad, admission requirements are set by the destination country and university, but Indian citizens/OCI candidates intending to study medicine abroad must meet the NEET requirement applicable to them.\n\nA student planning to practise in India after a foreign degree must meet the NMC rules applicable to their cohort and complete the required licensing, internship and registration steps. Compare individual programmes rather than assuming all Indian or foreign colleges are alike.",
+    "faq_type": "GENERAL_STATIC",
+    "source_urls": [
+      "https://www.nmc.org.in/ActivitiWebClient/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FLatestNews%2F49+UGMEB+Circular+dtd+29-10-2024.pdf",
+      "https://www.pib.gov.in/newsite/PrintRelease.aspx?relid=176548&reg=48&lang=2",
+      "https://www.nmc.org.in/wp-content/uploads/2026/07/5.2-Frequently-Asked-Questions-on-FMGL-Regulations-dated-22nd-February-2022.pdf",
+      "https://nmc.org.in/page/equivalence-of-foreign-medical-qualification",
+      "https://www.nmc.org.in/MCIRest/open/getDocument?path=%2FDocuments%2FPublic%2FPortal%2FLatestNews%2FMergedPublicNotice_FMG_18_3_26.pdf"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "VERIFIED",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  },
+  {
+    "faq_id": "FAQ040",
+    "category": "Career & After Graduation",
+    "question": "What career opportunities are available after MBBS abroad?",
+    "alternative_questions": [
+      "What jobs can I get after MBBS abroad?",
+      "What can I do after a foreign MBBS?",
+      "Career options for foreign medical graduates?"
+    ],
+    "answer": "After obtaining the registration required in the country where you intend to work, possible paths may include clinical practice, postgraduate training, research, public health, teaching or other healthcare roles, subject to local eligibility and licensing rules.\n\nThe requirements differ by country and role. A foreign medical degree does not guarantee a licence, postgraduate seat or job. Check the regulator and employer requirements in the country where you plan to work.",
+    "faq_type": "GENERAL_STATIC",
+    "source_urls": [
+      "https://nmc.org.in/210357_NMC_Act-1-1.pdf",
+      "https://nmc.org.in/page/equivalence-of-foreign-medical-qualification"
+    ],
+    "last_verified": "2026-11-22",
+    "review_after": "2027-05-22",
+    "verification_status": "NEEDS_REVIEW",
+    "cache_disposition": "STATIC_FAQ_CACHE",
+    "last_reviewed": "2026-11-22"
+  }
+]

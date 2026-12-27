@@ -1,0 +1,204 @@
+# BrightPath AI Counsellor
+
+BrightPath AI Counsellor is a FastAPI-based assistant for MBBS admissions and counselling questions. It routes queries, retrieves relevant information from a document knowledge base or simulated college data, and generates evidence-oriented answers with Groq-hosted language models.
+
+## Features
+
+- Routes questions into general FAQ, college data, rules/document, handoff, and off-topic categories.
+- Uses verified general FAQ records from Redis as a semantic cache.
+- Retrieves college data through a simulated API and caches dynamic answers in Redis.
+- Searches official documents with a hybrid vector and BM25 retriever.
+- Reranks retrieved documents with a cross-encoder before answer generation.
+- Provides FastAPI endpoints for health checks and chat requests.
+- Supports local execution and Docker Compose deployment.
+
+## Technology Stack
+
+- Python 3.12
+- FastAPI and Uvicorn
+- Pydantic
+- LangGraph and LangChain
+- Groq
+- ChromaDB
+- Hugging Face sentence-transformers
+- rank-bm25
+- PyMuPDF
+- Redis Stack
+- Docker and Docker Compose
+- pytest
+
+## Architecture Overview
+
+```text
+Client
+  |
+  v
+FastAPI (/health, /chat)
+  |
+  v
+LangGraph Counsellor
+  |- clean question
+  |- route question
+  |- FAQ cache
+  |- mock college data
+  |- document RAG
+  |- evidence check
+  |- answer generation or counsellor handoff
+```
+
+### LangGraph Workflow
+
+The graph starts at `clean_question`, then passes the question to `route`. Routing may lead to:
+
+- `faq_cache` for general questions
+- `fetch_tools` for college data questions
+- `fetch_docs` for rules and regulatory questions
+- `counsellor_handoff` for personalised counselling
+- `off_topic` for unrelated questions
+
+FAQ cache hits proceed directly to the answer. College and document retrieval flows pass through `check_evidence`; insufficient evidence produces a counsellor handoff. Generated answers are returned by `write_answer`.
+
+### RAG Implementation
+
+The RAG knowledge base is built from PDFs in `data/documents/`. Documents are loaded and split into overlapping chunks, embedded, and persisted in local ChromaDB storage.
+
+Retrieval combines:
+
+- ChromaDB vector retrieval
+- BM25 keyword retrieval
+- Reciprocal Rank Fusion
+- Cross-encoder reranking
+
+The answer-generation step receives the retrieved context and current question. The reranker currently uses a provisional relevance threshold.
+
+### Redis Caching
+
+Redis Stack is used for two cache types:
+
+- A static FAQ vector index populated from `cache/faq/faq_database.json`
+- A dynamic college-data vector index with a 3600-second default TTL
+
+Redis is initialized at FastAPI startup. Docker Compose exposes Redis on host port `6380` and the API on port `8000`.
+
+## Project Structure
+
+```text
+app/
+  main.py          FastAPI application
+  graph.py         LangGraph workflow
+  nodes.py         Graph nodes
+  state.py         Pydantic graph state
+  llm.py           Groq model configuration
+  prompts.py       Prompt definitions
+  college_api.py   Simulated college API
+cache/
+  faq/             FAQ seed data and Redis FAQ cache
+  dynamic/         Redis dynamic-data cache
+config/
+  redis_config.py  Redis connection configuration
+rag/
+  document loading, chunking, embeddings, retrieval and reranking
+data/
+  colleges.csv     Research data
+  documents/       NMC, NEET and MCC source PDFs
+docs/              Project and workflow documentation
+tests/             pytest tests
+evals/             Evaluation assets
+mock_api/          Mock API notes
+notebooks/         Development notebooks
+```
+
+## Installation
+
+### Prerequisites
+
+- Python 3.12
+- Redis Stack, or Docker with Docker Compose
+- A Groq API key
+
+### Local Setup
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+Copy-Item .env.example .env
+```
+
+Set your Groq key and Redis settings in `.env`. Do not commit `.env`.
+
+Start Redis separately, or use Docker Compose:
+
+```powershell
+docker compose up -d redis
+```
+
+Run the API:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+Open:
+
+- API documentation: <http://127.0.0.1:8000/docs>
+- Health endpoint: <http://127.0.0.1:8000/health>
+
+Try the terminal interface:
+
+```powershell
+python ask.py
+```
+
+Run tests:
+
+```powershell
+pytest
+```
+
+## Docker Compose
+
+```powershell
+docker compose up --build
+```
+
+This builds the API image and starts Redis Stack. The API reads `.env` and overrides Redis host and port for the Compose network.
+
+## Environment Variables
+
+| Variable | Required | Default | Purpose |
+|---|---:|---|---|
+| `GROQ_API_KEY` | Yes | None | Authentication for Groq model requests |
+| `GROQ_MODEL` | Yes | `openai/gpt-oss-20b` | Groq model identifier |
+| `REDIS_HOST` | No | `localhost` | Redis host |
+| `REDIS_PORT` | No | `6379` | Redis port |
+| `REDIS_DB` | No | `0` | Redis database number |
+| `REDIS_PASSWORD` | No | None | Optional Redis password |
+
+The checked-in `.env.example` contains placeholders only.
+
+## Running the Chat API
+
+```text
+POST /chat
+Content-Type: application/json
+
+{
+  "question": "What is MBBS abroad?"
+}
+```
+
+The response includes the answer, selected route, evidence status, handoff status, cache metadata, college context and source metadata when available.
+
+## Current Limitations
+
+- The college API integration is simulated; `Test Medical University` is the only mock college.
+- The college data in `data/colleges.csv` is marked as research data and is not implemented as the live source.
+- Redis Stack is required for startup cache initialization.
+- ChromaDB vector data is local generated state and must be rebuilt or mounted for a deployment.
+- Hugging Face embedding and reranker models may require downloads and system memory.
+- The cross-encoder relevance threshold is provisional.
+- FAQ and regulatory source records can become outdated and require periodic verification.
+- The API does not currently implement an authentication or user-account system.

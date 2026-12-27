@@ -1,0 +1,27 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Git
+.git/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Development files
+.ipynb_checkpoints/
+notebooks/
+inspection/
+evals/
+tests/
+test_*.py
+ask.py
+inspect_pages.py
+injest.py

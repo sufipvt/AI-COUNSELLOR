@@ -1,0 +1,39 @@
+services:
+
+  redis:
+    image: redis/redis-stack:7.4.0-v2
+    container_name: brightpath-redis-stack
+    ports:
+      - "6380:6379"
+    volumes:
+      - brightpath_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: brightpath-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - ./chroma_db:/app/chroma_db
+      - huggingface_cache:/app/.cache/huggingface
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  brightpath_redis_data:
+  huggingface_cache:

@@ -1,0 +1,40 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+*.egg-info/
+build/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local/generated data
+chroma_db/
+*.sqlite
+*.sqlite3
+*.db
+*.log
+inspection/
+/test_*.py
+injest.py
+inspect_pages.py
+python
+
+# OS files
+.DS_Store
+Thumbs.db
