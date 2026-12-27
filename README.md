@@ -1,5 +1,7 @@
 # BrightPath AI Counsellor
 
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?style=flat-square&logo=langchain&logoColor=white) ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?style=flat-square&logo=langchain&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![ChromaDB](https://img.shields.io/badge/ChromaDB-E4572E?style=flat-square) ![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+
 BrightPath AI Counsellor is a FastAPI-based assistant for MBBS admissions and counselling questions. It routes queries, retrieves relevant information from a document knowledge base or simulated college data, and generates evidence-oriented answers with Groq-hosted language models.
 
 > **Project context:** This AI Counsellor was developed for the [MBBSPathfinder](https://mbbspathfinder.com/) medical admissions platform at Click72. BrightPath is the parent company name, which is why it appears in the code. The chatbot is in testing and is not yet connected to the live website.
@@ -39,25 +41,23 @@ This is a team project. Sufiyan Rizvi co-developed it as an AI Developer Intern 
 - PyMuPDF
 - Redis Stack
 - Docker and Docker Compose
-- pytest
 
 ## Architecture Overview
 
-```text
-Client
-  |
-  v
-FastAPI (/health, /chat)
-  |
-  v
-LangGraph Counsellor
-  |- clean question
-  |- route question
-  |- FAQ cache
-  |- mock college data
-  |- document RAG
-  |- evidence check
-  |- answer generation or counsellor handoff
+```mermaid
+flowchart TD
+    Q[POST /chat] --> C[clean_question] --> R{route}
+    R -- general --> F{FAQ cache<br/>Redis}
+    R -- data --> T[fetch_tools<br/>simulated college data]
+    R -- rules --> D[fetch_docs<br/>ChromaDB + BM25 + reranker]
+    R -- handoff --> H[Counsellor handoff]
+    R -- off topic --> O[Polite redirect]
+    F -- hit --> W[write_answer]
+    F -- miss --> D
+    T --> E{check_evidence}
+    D --> E
+    E -- found --> W
+    E -- not found --> H
 ```
 
 ### LangGraph Workflow
@@ -116,7 +116,6 @@ data/
   colleges.csv     Research data
   documents/       NMC, NEET and MCC source PDFs
 docs/              Project and workflow documentation
-tests/             pytest tests
 evals/             Evaluation assets
 mock_api/          Mock API notes
 notebooks/         Development notebooks
@@ -166,12 +165,6 @@ Try the terminal interface:
 python ask.py
 ```
 
-Run tests:
-
-```powershell
-pytest
-```
-
 ## Docker Compose
 
 ```powershell
@@ -208,6 +201,9 @@ The response includes the answer, selected route, evidence status, handoff statu
 
 ## Current Limitations
 
+- There is no automated test suite in the repository yet.
+- There is no script yet that builds the ChromaDB index. Document questions need the `brightpath_documents` collection to exist first.
+- Each question is answered on its own; the chatbot does not remember earlier messages.
 - The college API integration is simulated; `Test Medical University` is the only mock college.
 - The college data in `data/colleges.csv` is marked as research data and is not implemented as the live source.
 - Redis Stack is required for startup cache initialization.
