@@ -2,6 +2,20 @@
 
 BrightPath AI Counsellor is a FastAPI-based assistant for MBBS admissions and counselling questions. It routes queries, retrieves relevant information from a document knowledge base or simulated college data, and generates evidence-oriented answers with Groq-hosted language models.
 
+> **Project context:** This AI Counsellor was developed for the [MBBSPathfinder](https://mbbspathfinder.com/) medical admissions platform at Click72. BrightPath is the parent company name, which is why it appears in the code. The chatbot is in testing and is not yet connected to the live website.
+
+## Contributions
+
+This is a team project. Sufiyan Rizvi co-developed it as an AI Developer Intern at Click72 (from September 2026), with hands-on work on:
+
+- The Python counselling chatbot and its LangGraph question routing
+- The hybrid RAG pipeline: ChromaDB vector search, BM25 and cross-encoder reranking
+- Retrieval from official NMC, NEET and MCC documents
+- Evidence-grounded answers, with handoff to a human counsellor when no evidence is found
+- The FastAPI service, Redis semantic caching and Docker Compose setup
+
+**Related but separate work:** the wider MBBSPathfinder platform (website and backend) is a different team project and is not part of this repository. Sufiyan's work there was collaborative: AI-related integration, the application workflow, and understanding how the AI system fits the existing backend architecture.
+
 ## Features
 
 - Routes questions into general FAQ, college data, rules/document, handoff, and off-topic categories.
