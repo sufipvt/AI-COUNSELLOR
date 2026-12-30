@@ -90,6 +90,8 @@ _ABBREVIATIONS = {"govt": "government", "inst": "institute", "univ": "university
 
 def normalize(text):
     text = (text or "").lower().replace("&", " and ")
+    # Dotted initials become one word: "A.C.P.M." -> "acpm", "Dr. R.M.L." -> "dr rml".
+    text = re.sub(r"\b((?:[a-z]\.\s?){2,})", lambda m: m.group(1).replace(".", "").replace(" ", "") + " ", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)
     words = [_ABBREVIATIONS.get(w, w) for w in text.split()]
     return " ".join(words)
@@ -99,46 +101,99 @@ def _distinctive(words):
     return [w for w in words if w not in GENERIC_WORDS and len(w) > 1]
 
 
+SMALL_WORDS = {"of", "and", "the", "for", "in"}
+
+
 def _acronym(name):
     """'All India Institute of Medical Sciences' -> 'aiims'."""
-    words = [w for w in normalize(name.split(",")[0]).split() if w not in {"of", "and", "the", "for", "in"}]
+    words = [w for w in normalize(name).split() if w not in SMALL_WORDS]
     return "".join(w[0] for w in words) if len(words) >= 3 else ""
 
 
-def _score(college, question_norm, question_words):
-    """How strongly the question names this college. 0 = not at all."""
+def _aliases(college):
+    """The ways a student may write this college's name."""
     name = college.get("name") or ""
-    short = college.get("shortName") or ""
+    plain = re.sub(r"\([^)]*\)", " ", name)
+    aliases = {name, plain, plain.split(",")[0], college.get("shortName") or ""}
+    # "Armed Forces Medical College (AFMC)" -> "AFMC"
+    aliases.update(re.findall(r"\(([^)]{3,})\)", name))
+    return [a for a in (normalize(a) for a in aliases) if a]
+
+
+def _words(college):
+    """Distinctive words of all aliases, plus the acronym of the full name."""
+    words = set()
+    for alias in _aliases(college):
+        words.update(_distinctive(alias.split()))
+    acronym = _acronym(re.sub(r"\([^)]*\)", " ", college.get("name") or "").split(",")[0])
+    if acronym:
+        words.add(acronym)
+    return words
+
+
+_word_counts = {"for": None, "counts": {}}
+
+
+def _document_frequency(colleges):
+    """How many colleges use each distinctive word (rare words identify a college)."""
+    if _word_counts["for"] is not colleges:
+        counts = {}
+        for college in colleges:
+            for word in _words(college):
+                counts[word] = counts.get(word, 0) + 1
+        _word_counts["for"] = colleges
+        _word_counts["counts"] = counts
+    return _word_counts["counts"]
+
+
+RARE = 3  # a word used by at most this many colleges names the college on its own
+
+
+def _score(college, question_norm, question_words, df):
+    """How strongly the question names this college. 0 = not at all."""
     city = normalize(college.get("city"))
     city_words = set(_distinctive(city.split()))
+    # Place names inside a college's name ("AIIMS Bhopal", "...University of Russia") do not name it on their own.
+    place_words = set(city_words)
+    for ref in (college.get("state"), college.get("country")):
+        if ref and ref.get("name"):
+            place_words.update(normalize(ref["name"]).split())
 
     best = 0.0
 
-    for alias in (name, short, name.split(",")[0]):
-        alias_norm = normalize(alias)
-        if not alias_norm:
+    for alias in _aliases(college):
+        alias_words = alias.split()
+        distinctive = set(_distinctive(alias_words))
+        if not distinctive:
+            continue  # e.g. "Medical College": says nothing on its own
+        is_abbreviation = len(alias_words) == 1 and len(alias) <= 5
+
+        # The whole name (or short name, or abbreviation) is written in the question.
+        if len(alias) >= 3 and f" {alias} " in f" {question_norm} ":
+            # A bare abbreviation ("GMC") is weaker than a full name: several colleges may use it.
+            best = max(best, 7.0 if len(alias) <= 5 else 10.0 + len(alias) / 10)
+
+        hits = distinctive & question_words
+        if not hits or is_abbreviation:
             continue
-        # The full name (or short name) is written in the question.
-        if len(alias_norm) >= 4 and f" {alias_norm} " in f" {question_norm} ":
-            best = max(best, 10.0 + len(alias_norm) / 10)
+        rare_hit = any(df.get(w, 0) <= RARE and len(w) >= 3 and w not in place_words for w in hits)
+        # Every word of the name the question repeats (generic ones too) breaks ties,
+        # e.g. "Kazan State Medical" vs "Kazan Federal".
+        all_words = {w for w in alias_words if w not in SMALL_WORDS}
+        overlap = len(all_words & question_words) / len(all_words)
+        # Most of the name, starting with its first word ("Goa Medical College").
+        most_of_name = overlap >= 0.75 and alias_words[0] in question_words
+        if len(hits) >= 2 or rare_hit or most_of_name:
+            share = len(hits) / len(distinctive)
+            best = max(best, 5.0 * share + len(hits) + 3.0 * overlap)
 
-        # Distinctive words of the name found in the question.
-        words = set(_distinctive(alias_norm.split()))
-        if words:
-            hits = words & question_words
-            if hits:
-                share = len(hits) / len(words)
-                if len(hits) >= 2 or (share == 1 and max(len(w) for w in hits) >= 4):
-                    # Every word of the name the question repeats (generic ones too) breaks ties,
-                    # e.g. "Kazan State Medical" vs "Kazan Federal".
-                    all_words = {w for w in alias_norm.split() if w not in {"of", "and", "the", "for", "in"}}
-                    overlap = len(all_words & question_words) / len(all_words)
-                    best = max(best, 5.0 * share + len(hits) + 3.0 * overlap)
-
-    # An acronym such as AIIMS, PGIMER or KGMU, ideally with the city.
-    acronym = _acronym(name)
+    # An acronym of the full name: "JLNMC" when it is rare, "GMC Nagpur" with the city.
+    acronym = _acronym(re.sub(r"\([^)]*\)", " ", college.get("name") or "").split(",")[0])
     if acronym and acronym in question_words:
-        best = max(best, 6.0 + (2.0 if city_words & question_words else 0.0))
+        if city_words & question_words:
+            best = max(best, 8.0)
+        elif df.get(acronym, 0) <= RARE:
+            best = max(best, 6.0)
 
     # The city lifts a name match (e.g. "Government Medical College Nagpur").
     if best and city_words & question_words:
@@ -153,29 +208,38 @@ def resolve_college(question):
 
     Returns (college_card, candidates):
       - (card, [])          one clear match
-      - (None, [cards...])  several colleges match equally well: ask which one
+      - (None, [cards...])  several colleges fit: ask which one (all of them, best first)
       - (None, [])          no college found
     """
     colleges = list_colleges()
+    df = _document_frequency(colleges)
     question_norm = normalize(question)
     question_words = set(question_norm.split())
 
     scored = []
     for college in colleges:
-        score = _score(college, question_norm, question_words)
+        score = _score(college, question_norm, question_words, df)
         if score >= 3.0:
             scored.append((score, college))
 
-    if not scored:
-        return None, []
+    if scored:
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        top_score = scored[0][0]
+        tied = [college for score, college in scored if top_score - score < 0.75]
+        if len(tied) == 1:
+            return tied[0], []
+        return None, tied
 
-    scored.sort(key=lambda pair: pair[0], reverse=True)
-    top_score = scored[0][0]
-    tied = [college for score, college in scored if top_score - score < 0.75]
+    # A common name word such as "AIIMS" or "JIPMER": list the colleges that use it.
+    for word in sorted(question_words, key=lambda w: df.get(w, 0)):
+        if word in GENERIC_WORDS or len(word) < 3 or not (2 <= df.get(word, 0) <= 40):
+            continue
+        matches = [c for c in colleges if word in _words(c)]
+        # Only a word that is part of college names, not a city or state everyone shares.
+        if matches and not all(word in normalize(c.get("city")).split() for c in matches):
+            return None, matches
 
-    if len(tied) == 1:
-        return tied[0], []
-    return None, tied[:5]
+    return None, []
 
 
 # ---------------------------------------------------------------------------

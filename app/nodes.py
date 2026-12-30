@@ -157,13 +157,17 @@ def fetch_tools(state: CounsellorState):
     if candidates:
         # Several colleges fit equally well: ask which one.
         names = "\n".join(
-            f"- {c['name']} ({c['city']})" for c in candidates
+            f"- {c['name']} ({c['city']})" for c in candidates[:6]
         )
+        more = len(candidates) - 6
+        if more > 0:
+            names += f"\n- and {more} more"
         state.needs_clarification = True
         state.facts = names
         state.answer = (
-            "I found more than one college that matches. "
-            "Which one do you mean?\n" + names
+            f"I found {len(candidates)} colleges that match. "
+            "Which one do you mean? Please ask again with the full name or the city.\n"
+            + names
         )
         return state
 

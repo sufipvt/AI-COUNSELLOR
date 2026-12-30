@@ -2,7 +2,7 @@ import os
 import time
 from collections import defaultdict, deque
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.college_api import list_colleges
 from app.graph import counsellor
 from cache.init_cache import initialize_caches
 
@@ -57,6 +58,15 @@ def startup_event():
         initialize_caches()
     except Exception as error:
         print(f"Cache start-up failed, continuing without Redis: {error}")
+
+    # Load the college list in the background so the first college question is quick.
+    def preload():
+        try:
+            print(f"Loaded {len(list_colleges())} colleges from the website API.")
+        except Exception as error:
+            print(f"Could not load the college list yet: {error}")
+
+    Thread(target=preload, daemon=True).start()
 
 
 class ChatRequest(BaseModel):
