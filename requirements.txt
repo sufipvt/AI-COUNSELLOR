@@ -16,4 +16,4 @@ pymupdf
 
 redis
 numpy
-pytest
+pytesthttpx

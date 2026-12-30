@@ -4,7 +4,7 @@
 
 BrightPath AI Counsellor is a FastAPI-based assistant for MBBS admissions and counselling questions. It routes queries, retrieves relevant information from a document knowledge base or simulated college data, and generates evidence-oriented answers with Groq-hosted language models.
 
-> **Project context:** This AI Counsellor was developed for the [MBBSPathfinder](https://mbbspathfinder.com/) medical admissions platform at Click72. BrightPath is the parent company name, which is why it appears in the code. The chatbot is in testing and is not yet connected to the live website.
+> **Project context:** This AI Counsellor was developed for the [MBBSPathfinder](https://mbbspathfinder.com/) medical admissions platform at Click72. BrightPath is the parent company name, which is why it appears in the code. The chatbot is in testing: college questions use the live website API, and the chat window can be loaded on the website for testers only (see "Website integration").
 
 ## Contributions
 
@@ -199,12 +199,41 @@ Content-Type: application/json
 
 The response includes the answer, selected route, evidence status, handoff status, cache metadata, college context and source metadata when available.
 
+## Website integration
+
+### Live college data
+
+`app/college_api.py` reads the website's public API (`COLLEGE_API_URL`):
+
+- `GET /colleges` (all pages, cached in memory for 30 minutes) to find the college a question names. It matches full names, short names, acronyms such as AIIMS or KGMU, and the city. When several colleges fit equally well, the bot asks which one is meant.
+- `GET /colleges/{slug}` for fees, seats, NMC recognition, WDOMS, NMC 2021 rules, NMC alerts and the general profile.
+- `GET /colleges/{slug}/closing-ranks` for cutoff and closing-rank questions (newest year).
+
+Only colleges the staff marked ready are in the API, so the bot never sees drafts. Every answer carries the college page link and the date the data was checked. On the server next to the website, set `COLLEGE_API_URL=http://api:4000`.
+
+### Chat window
+
+The service serves a self-contained chat window at `/widget.js` and a test page at `/`. A page loads it with:
+
+```html
+<script src="https://api.mbbspathfinder.com/counsellor/widget.js" defer></script>
+```
+
+By default (`data-mode="test"`) the chat button shows only to people who opened the site once with `?ai=1` (remembered in the browser; `?ai=0` hides it). `data-mode="all"` shows it to every visitor. `/chat` allows browser calls only from `ALLOWED_ORIGINS` and limits each visitor to `CHAT_RATE_LIMIT` questions per 10 minutes.
+
+### Document index
+
+`python -m rag.build_index` builds the ChromaDB index from `data/documents/` (add `--force` to rebuild). The Docker image runs it on first start.
+
+### Tests
+
+```bash
+pytest tests/
+```
+
 ## Current Limitations
 
-- There is no automated test suite in the repository yet.
-- There is no script yet that builds the ChromaDB index. Document questions need the `brightpath_documents` collection to exist first.
 - Each question is answered on its own; the chatbot does not remember earlier messages.
-- The college API integration is simulated; `Test Medical University` is the only mock college.
 - The college data in `data/colleges.csv` is marked as research data and is not implemented as the live source.
 - Redis Stack is required for startup cache initialization.
 - ChromaDB vector data is local generated state and must be rebuilt or mounted for a deployment.

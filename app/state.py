@@ -27,6 +27,7 @@ class CounsellorState(BaseModel):
     # College context
     college_id: str = ""
     data_category: str = ""
+    needs_clarification: bool = False
 
     # Source information
     source: str = ""

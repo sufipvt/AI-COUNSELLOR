@@ -1,4 +1,5 @@
 
+import re
 import time
 import uuid
 import numpy as np
@@ -208,6 +209,11 @@ def store_dynamic_data(
 # 6. SEARCH DYNAMIC CACHE
 # =====================================================
 
+def escape_tag(value):
+    """Escape a TAG value for a RediSearch query (college slugs contain hyphens)."""
+    return re.sub(r"([^A-Za-z0-9_])", r"\\\1", str(value))
+
+
 def search_dynamic_data(
     question,
     college_id,
@@ -228,7 +234,7 @@ def search_dynamic_data(
 
     search_query = (
     Query(
-        f"(@college_id:{{{college_id}}} "
+        f"(@college_id:{{{escape_tag(college_id)}}} "
         f"@data_category:{{{data_category}}})"
         "=>[KNN $K @embedding $VECTOR AS distance]"
     

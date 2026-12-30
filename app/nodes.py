@@ -5,7 +5,6 @@ from cache.faq.faq_cache import get_faq_answer
 from app.llm import llm
 from app.state import CounsellorState
 from app.prompts import ROUTE_PROMPT, ANSWER_PROMPT
-from rag.retriever import retrieve_documents
 from rag.generate_answers import generate_answer
 from rag.hybrid_retriever import retrieve_and_rerank
 from rag.reranker import check_relevance
@@ -16,7 +15,7 @@ from cache.dynamic.dynamic_cache import (
     store_dynamic_data
 )
 
-from app.college_api import fetch_college_data
+from app.college_api import fetch_college_data, resolve_college as find_college
 
 def clean_question(state: CounsellorState):
     "remove extra spaces"
@@ -53,19 +52,17 @@ def choose_route(state: CounsellorState):
 
 def resolve_college(question):
     """
-    Resolve the college mentioned in the question.
+    Find the college named in the question, in the live college directory.
 
-    V1 supports one mock college.
-    Replace this with a proper college lookup when
-    the real website API becomes available.
+    Returns (slug, candidates): a slug when one college matches, otherwise
+    the list of equally good matches (empty when nothing matched).
     """
+    college, candidates = find_college(question)
 
-    question_lower = question.lower()
+    if college:
+        return college["slug"], []
 
-    if "test medical university" in question_lower:
-        return "test_college_001"
-
-    return None
+    return None, candidates
 
 
 def identify_data_category(question):
@@ -84,7 +81,8 @@ def identify_data_category(question):
         ],
 
         "RANKING": [
-            "ranking", "rank"
+            "closing rank", "cutoff", "cut off", "cut-off",
+            "ranking", "rank", "neet score", "marks needed"
         ],
 
         "RECOGNITION": [
@@ -143,13 +141,39 @@ def fetch_tools(state: CounsellorState):
     7. Store valid data in Redis.
     """
 
-    # 1. Resolve college
-    college_id = resolve_college(state.question)
+    # 1. Resolve college from the live directory
+    try:
+        college_id, candidates = resolve_college(state.question)
+
+    except Exception as error:
+        print(f"College directory error: {error}")
+        state.facts = ""
+        state.evidence_found = False
+        state.handoff_reason = (
+            "The college information service is temporarily unavailable."
+        )
+        return state
+
+    if candidates:
+        # Several colleges fit equally well: ask which one.
+        names = "\n".join(
+            f"- {c['name']} ({c['city']})" for c in candidates
+        )
+        state.needs_clarification = True
+        state.facts = names
+        state.answer = (
+            "I found more than one college that matches. "
+            "Which one do you mean?\n" + names
+        )
+        return state
 
     if not college_id:
         state.facts = ""
         state.evidence_found = False
-        state.handoff_reason = "College could not be identified."
+        state.handoff_reason = (
+            "I could not find that college in our college list. "
+            "Please check the name, or ask a counsellor."
+        )
         return state
 
     state.college_id = college_id
@@ -159,11 +183,15 @@ def fetch_tools(state: CounsellorState):
     state.data_category = data_category
 
     # 3. Search Redis dynamic cache
-    cache_result = get_dynamic_answer(
-        question=state.question,
-        college_id=college_id,
-        data_category=data_category
-    )
+    try:
+        cache_result = get_dynamic_answer(
+            question=state.question,
+            college_id=college_id,
+            data_category=data_category
+        )
+    except Exception as error:
+        print(f"Dynamic cache unavailable: {error}")
+        cache_result = {"cache_hit": False, "answer": None}
 
     state.cache_type = "DYNAMIC"
     state.cache_hit = cache_result["cache_hit"]
@@ -201,7 +229,6 @@ def fetch_tools(state: CounsellorState):
         state.cache_hit = False
 
     # 5. Cache miss or invalid cache: call college API
-        # 5. Cache miss or invalid cache: call college API
     try:
         api_result = fetch_college_data(
             college_id=college_id,
@@ -269,19 +296,23 @@ def fetch_tools(state: CounsellorState):
     source = api_result["source"]
 
     # 9. Store validated response in dynamic cache
-    store_dynamic_data(
-        question=state.question,
-        answer=answer_data,
-        college_id=college_id,
-        data_category=data_category,
-        source=source
-    )
+    try:
+        store_dynamic_data(
+            question=state.question,
+            answer=answer_data,
+            college_id=college_id,
+            data_category=data_category,
+            source=source
+        )
+    except Exception as error:
+        print(f"Could not cache college data: {error}")
 
     state.source = source
 
     # 10. Pass evidence to answer generator
     state.facts = (
         f"College: {api_result['college_name']}\n"
+        f"College page: {api_result.get('page_url', '')}\n"
         f"College ID: {college_id}\n"
         f"Category: {data_category}\n"
         f"Source: {source}\n"
@@ -296,7 +327,12 @@ def fetch_docs(state: CounsellorState):
     """Retrieve, rerank and validate document evidence."""
 
     # 1. Retrieve documents using hybrid search and reranking
-    results = retrieve_and_rerank(state.question)
+    try:
+        results = retrieve_and_rerank(state.question)
+    except Exception as error:
+        print(f"Document search unavailable: {error}")
+        state.facts = ""
+        return state
 
     # 2. Reject irrelevant retrieval results
     if not check_relevance(results):
@@ -359,6 +395,10 @@ def write_answer(state: CounsellorState):
     if state.cache_type == "FAQ" and state.cache_hit:
         return state
 
+    # Several colleges matched: the question back to the student is the answer.
+    if state.needs_clarification:
+        return state
+
     # Generate answer using retrieved evidence.
     answer = generate_answer(
         state.question,
@@ -380,10 +420,11 @@ def write_answer(state: CounsellorState):
 def counsellor_handoff(state: CounsellorState):
     """Prepare a response for queries requiring human assistance."""
     state.handoff_required = True
+    reason = state.handoff_reason.strip()
     state.answer = (
-        "Your question requires personalised guidance from an admissions "
-        "counsellor. Please connect with our counselling team for further "
-        "assistance."
+        (reason + " " if reason else "")
+        + "Our admissions counsellors can help with this. "
+        "Please use the enquiry form or call us, and a counsellor will get back to you."
     )
     return state
 
@@ -391,7 +432,7 @@ def off_topic(state: CounsellorState):
     """Politely redirect unrelated questions."""
 
     state.answer = (
-        "I'm Bright Path AI, an MBBS admissions counselling assistant. "
+        "I'm the MBBS Path Finder AI counsellor, an MBBS admissions counselling assistant. "
         "I can help with NEET, medical colleges, admission procedures, "
         "NMC regulations and counselling-related questions."
     )

@@ -1,43 +1,374 @@
-# Mock College API
-# Replace this with the actual website API integration later.
+# Live college data from the MBBS Path Finder website API.
+#
+#   GET /colleges                     the directory (only colleges staff marked ready)
+#   GET /colleges/{slug}              one college page
+#   GET /colleges/{slug}/closing-ranks past closing ranks of an Indian college
+#
+# COLLEGE_API_URL is the API's address. On the VPS, next to the website's containers,
+# use http://api:4000 (inside the Docker network). Anywhere else, https://api.mbbspathfinder.com.
 
-MOCK_COLLEGES = {
-    "test_college_001": {
-        "college_name": "Test Medical University",
-        "fees": {
-            "annual_tuition_fee": 5000,
-            "currency": "USD"
-        },
-        "seats": {
-            "total_seats": 150
-        },
-        "ranking": {
-            "ranking": "Not available"
-        },
-        "recognition": {
-            "status": "Not verified"
-        }
+import os
+import re
+import threading
+import time
+
+import httpx
+from dotenv import load_dotenv
+
+load_dotenv()
+
+COLLEGE_API_URL = os.getenv("COLLEGE_API_URL", "https://api.mbbspathfinder.com").rstrip("/")
+SITE_URL = os.getenv("SITE_URL", "https://mbbspathfinder.com").rstrip("/")
+DIRECTORY_TTL = int(os.getenv("COLLEGE_DIRECTORY_TTL", "1800"))
+
+SOURCE_NAME = "MBBS Path Finder college database"
+
+_client = httpx.Client(
+    base_url=COLLEGE_API_URL,
+    timeout=httpx.Timeout(10.0, connect=5.0),
+    headers={"Accept": "application/json", "User-Agent": "brightpath-counsellor/1.0"},
+)
+
+
+def _get(path, params=None):
+    """GET a JSON body; None on 404; raises on any other failure."""
+    response = _client.get(path, params=params)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+# ---------------------------------------------------------------------------
+# 1. The directory, cached in memory
+# ---------------------------------------------------------------------------
+
+_directory = {"items": [], "loaded_at": 0.0}
+_directory_lock = threading.Lock()
+
+
+def list_colleges(force=False):
+    """Every listed college as a directory card. Cached for DIRECTORY_TTL seconds."""
+    with _directory_lock:
+        fresh = time.time() - _directory["loaded_at"] < DIRECTORY_TTL
+        if _directory["items"] and fresh and not force:
+            return _directory["items"]
+
+        items = []
+        page = 1
+        while page <= 60:
+            body = _get("/colleges/", {"page": page, "pageSize": 50})
+            if not body:
+                break
+            items.extend(body.get("items", []))
+            if page >= int(body.get("totalPages") or 1):
+                break
+            page += 1
+
+        if items or not _directory["items"]:
+            _directory["items"] = items
+            _directory["loaded_at"] = time.time()
+        return _directory["items"]
+
+
+# ---------------------------------------------------------------------------
+# 2. Finding the college a question is about
+# ---------------------------------------------------------------------------
+
+# Words that appear in most college names, so they say nothing about which college is meant.
+GENERIC_WORDS = {
+    "the", "of", "and", "for", "in", "at", "a", "an",
+    "college", "colleges", "medical", "medicine", "university", "institute", "institution",
+    "sciences", "science", "health", "hospital", "research", "centre", "center", "academy",
+    "government", "govt", "gov", "state", "national", "federal", "faculty", "school",
+    "mbbs", "fee", "fees", "seat", "seats", "rank", "ranks", "cutoff", "what", "is",
+    "how", "much", "does", "do", "cost", "about", "tell", "me", "nmc", "neet",
+}
+
+_ABBREVIATIONS = {"govt": "government", "inst": "institute", "univ": "university", "med": "medical", "&": " and "}
+
+
+def normalize(text):
+    text = (text or "").lower().replace("&", " and ")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    words = [_ABBREVIATIONS.get(w, w) for w in text.split()]
+    return " ".join(words)
+
+
+def _distinctive(words):
+    return [w for w in words if w not in GENERIC_WORDS and len(w) > 1]
+
+
+def _acronym(name):
+    """'All India Institute of Medical Sciences' -> 'aiims'."""
+    words = [w for w in normalize(name.split(",")[0]).split() if w not in {"of", "and", "the", "for", "in"}]
+    return "".join(w[0] for w in words) if len(words) >= 3 else ""
+
+
+def _score(college, question_norm, question_words):
+    """How strongly the question names this college. 0 = not at all."""
+    name = college.get("name") or ""
+    short = college.get("shortName") or ""
+    city = normalize(college.get("city"))
+    city_words = set(_distinctive(city.split()))
+
+    best = 0.0
+
+    for alias in (name, short, name.split(",")[0]):
+        alias_norm = normalize(alias)
+        if not alias_norm:
+            continue
+        # The full name (or short name) is written in the question.
+        if len(alias_norm) >= 4 and f" {alias_norm} " in f" {question_norm} ":
+            best = max(best, 10.0 + len(alias_norm) / 10)
+
+        # Distinctive words of the name found in the question.
+        words = set(_distinctive(alias_norm.split()))
+        if words:
+            hits = words & question_words
+            if hits:
+                share = len(hits) / len(words)
+                if len(hits) >= 2 or (share == 1 and max(len(w) for w in hits) >= 4):
+                    # Every word of the name the question repeats (generic ones too) breaks ties,
+                    # e.g. "Kazan State Medical" vs "Kazan Federal".
+                    all_words = {w for w in alias_norm.split() if w not in {"of", "and", "the", "for", "in"}}
+                    overlap = len(all_words & question_words) / len(all_words)
+                    best = max(best, 5.0 * share + len(hits) + 3.0 * overlap)
+
+    # An acronym such as AIIMS, PGIMER or KGMU, ideally with the city.
+    acronym = _acronym(name)
+    if acronym and acronym in question_words:
+        best = max(best, 6.0 + (2.0 if city_words & question_words else 0.0))
+
+    # The city lifts a name match (e.g. "Government Medical College Nagpur").
+    if best and city_words & question_words:
+        best += 1.5
+
+    return best
+
+
+def resolve_college(question):
+    """
+    Find the college a question names.
+
+    Returns (college_card, candidates):
+      - (card, [])          one clear match
+      - (None, [cards...])  several colleges match equally well: ask which one
+      - (None, [])          no college found
+    """
+    colleges = list_colleges()
+    question_norm = normalize(question)
+    question_words = set(question_norm.split())
+
+    scored = []
+    for college in colleges:
+        score = _score(college, question_norm, question_words)
+        if score >= 3.0:
+            scored.append((score, college))
+
+    if not scored:
+        return None, []
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    top_score = scored[0][0]
+    tied = [college for score, college in scored if top_score - score < 0.75]
+
+    if len(tied) == 1:
+        return tied[0], []
+    return None, tied[:5]
+
+
+# ---------------------------------------------------------------------------
+# 3. One college's facts, cut down to what the question asks
+# ---------------------------------------------------------------------------
+
+def _date(value):
+    return value[:10] if isinstance(value, str) else value
+
+
+def _rupees(value):
+    if value is None:
+        return None
+    return f"INR {value:,}"
+
+
+def _place(college):
+    parts = [college.get("city")]
+    if college.get("state"):
+        parts.append(college["state"].get("name"))
+    if college.get("country"):
+        parts.append(college["country"].get("name"))
+    return ", ".join(p for p in parts if p)
+
+
+def _fee(college):
+    fee = college.get("fee")
+    if not fee:
+        return None
+    out = {
+        "whole_course_fee": f"{fee['currency']} {fee['total']:,.0f}",
+        "whole_course_fee_in_rupees": _rupees(fee.get("totalInr")),
+        "note": "One figure for the full course (tuition + hostel + other), not per year.",
+        "checked_on": _date(fee.get("checkedAt")),
     }
+    if fee.get("currency") != "INR" and fee.get("rateAsOf"):
+        out["exchange_rate_used"] = f"1 {fee['currency']} = INR {fee['rateToInr']} (rate of {fee['rateAsOf']})"
+    if college.get("courseLengthMonths"):
+        out["course_length_months"] = college["courseLengthMonths"]
+    return out
+
+
+def _seats(college):
+    india = college.get("india") or {}
+    abroad = college.get("abroad") or {}
+    if college["kind"] == "INDIA":
+        return {"mbbs_seats": india.get("mbbsSeats")}
+    return {"seats_for_indian_students": abroad.get("seatsForIndians"), "intake_months": abroad.get("intakeMonths") or None}
+
+
+def _recognition(college):
+    out = {}
+    if college["kind"] == "INDIA":
+        india = college.get("india") or {}
+        recognised = india.get("nmcRecognised")
+        out["recognised_by_nmc"] = None if recognised is None else ("Yes" if recognised else "No")
+        out["recognition_checked_on"] = _date(india.get("nmcRecognitionCheckedAt"))
+    else:
+        abroad = college.get("abroad") or {}
+        wdoms = abroad.get("wdoms") or {}
+        rules = abroad.get("nmc2021") or {}
+        out["listed_in_wdoms"] = wdoms.get("status")
+        out["wdoms_checked_on"] = _date(wdoms.get("checkedAt"))
+        out["meets_nmc_2021_rules"] = rules.get("status")
+        out["nmc_2021_details"] = {
+            "course_length_ok": rules.get("lengthOk"),
+            "taught_in_english": rules.get("englishOk"),
+            "internship_ok": rules.get("internshipOk"),
+        }
+        out["nmc_2021_checked_on"] = _date(rules.get("checkedAt"))
+        out["wording_rule"] = "A foreign college is never called 'NMC approved'. Say 'Listed in WDOMS' / 'Meets NMC 2021 rules'."
+    return out
+
+
+def _nmc_alert(college):
+    nmc = college.get("nmc") or {}
+    return {
+        "nmc_alert": nmc.get("alert"),
+        "active_nmc_notices": [
+            {"title": n["title"], "severity": n["severity"], "published": _date(n["publishedAt"]), "url": n["url"]}
+            for n in (nmc.get("notices") or [])[:3]
+        ],
+        "nmc_checked_on": _date(nmc.get("checkedAt")),
+    }
+
+
+def _closing_ranks(college):
+    summary = college.get("closingRanksSummary")
+    if college["kind"] != "INDIA" or not summary:
+        return {"closing_ranks": "No closing ranks on file for this college."}
+
+    body = _get(f"/colleges/{college['slug']}/closing-ranks", {"year": summary["latestYear"]}) or {}
+    rows = body.get("rows") or []
+
+    compact = []
+    for row in rows:
+        if row.get("isPwd"):
+            continue
+        compact.append({
+            "year": row["year"],
+            "counselling": row["counsellingBody"]["code"],
+            "quota": row.get("quotaLabel") or row["quota"],
+            "category": row["categoryLabel"],
+            "round": row["round"],
+            "closing_all_india_rank": row["closingRank"],
+            "closing_neet_score": row.get("closingScore"),
+        })
+        if len(compact) >= 40:
+            break
+
+    return {
+        "closing_ranks_year": summary["latestYear"],
+        "closing_ranks": compact or "No closing ranks on file for this college.",
+        "what_a_closing_rank_means": body.get("definition"),
+        "disclaimer": ((body.get("meta") or {}).get("disclaimer") or {}).get("text"),
+        "checked_on": _date(body.get("lastCheckedAt")),
+    }
+
+
+def _general(college):
+    out = {
+        "ownership": college.get("ownership"),
+        "established": college.get("establishedYear"),
+        "details_checked_by_staff": "Yes" if college.get("detailLevel") == "FULL" else "Not yet (basic listing only)",
+        "fee": _fee(college),
+        **_seats(college),
+        **_recognition(college),
+    }
+    if college["kind"] == "INDIA":
+        india = college.get("india") or {}
+        hospital = india.get("hospital") or {}
+        out["hospital"] = {"name": hospital.get("name"), "beds": hospital.get("beds")}
+        bond = india.get("serviceBond")
+        if bond is not None:
+            out["service_bond"] = "No service bond" if bond["years"] == 0 else f"{bond['years']} years, penalty {_rupees(bond.get('penaltyInr')) or 'not recorded'}"
+        out["internship_stipend_per_month"] = _rupees(india.get("stipendInr"))
+        out["domicile_rule"] = india.get("domicileRule")
+        if college.get("closingRanksSummary"):
+            out["closing_ranks_on_file_for"] = college["closingRanksSummary"]["latestYear"]
+    else:
+        abroad = college.get("abroad") or {}
+        out["teaching_language"] = abroad.get("teachingLanguage")
+        out["language_note"] = abroad.get("languageNote")
+        out["internship_months"] = abroad.get("internshipMonths")
+        out["eligibility"] = abroad.get("eligibility")
+        out["documents_needed"] = abroad.get("documents") or None
+    if college.get("description"):
+        out["about"] = college["description"][:900]
+    if college.get("faqs"):
+        out["college_faqs"] = college["faqs"][:4]
+    return out
+
+
+CATEGORY_BUILDERS = {
+    "FEES": lambda c: {"fee": _fee(c) or "Fee not on file yet."},
+    "SEATS": _seats,
+    "RANKING": _closing_ranks,
+    "RECOGNITION": _recognition,
+    "GENERAL": _general,
 }
 
 
 def fetch_college_data(college_id, data_category):
-
-    college = MOCK_COLLEGES.get(college_id)
-
-    if not college:
+    """
+    Facts about one college for one category (FEES, SEATS, RANKING, RECOGNITION, GENERAL).
+    `college_id` is the college's slug. Returns None when the college has no public page.
+    """
+    data_category = data_category.upper()
+    body = _get(f"/colleges/{college_id}")
+    if not body or not body.get("college"):
         return None
+    college = body["college"]
 
-    category_data = college.get(data_category.lower())
+    builder = CATEGORY_BUILDERS.get(data_category, _general)
+    data = builder(college)
 
-    if not category_data:
-        return None
+    # Every answer carries the identity, the page link and the NMC alert state.
+    data = {
+        "college": college["name"],
+        "type": "Indian college" if college["kind"] == "INDIA" else "Foreign college",
+        "place": _place(college),
+        **data,
+        **_nmc_alert(college),
+        "college_page": f"{SITE_URL}/colleges/{college['slug']}",
+        "data_last_checked": _date(college.get("dataCheckedAt")),
+    }
 
     return {
-        "college_id": college_id,
-        "college_name": college["college_name"],
-        "data_category": data_category.upper(),
-        "data": category_data,
-        "source": "SIMULATED_API",
-        "retrieved_at": None
+        "college_id": college["slug"],
+        "college_name": college["name"],
+        "data_category": data_category,
+        "data": data,
+        "source": SOURCE_NAME,
+        "page_url": f"{SITE_URL}/colleges/{college['slug']}",
+        "retrieved_at": time.strftime("%Y-%m-%d"),
     }
