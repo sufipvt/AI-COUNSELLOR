@@ -1,0 +1,163 @@
+From 41b7c94f70341e8b223cd691141a22746d3eac54 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 21:27:40 +0000
+Subject: [PATCH] Add the AI counsellor (test) to the production stack and the
+ site
+
+- counsellor + counsellor-redis services behind the "counsellor" profile
+- Caddy serves it at https://API_HOST/counsellor/
+- root.tsx loads the chat window when VITE_COUNSELLOR_WIDGET_URL is set;
+  it stays hidden unless the visitor opened the site with ?ai=1
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WaokyHaJ6sPyZCdbSCbLKd
+---
+ deploy/Caddyfile               |  8 +++++-
+ deploy/docker-compose.prod.yml | 51 ++++++++++++++++++++++++++++++++++
+ deploy/env.prod.example        |  5 ++++
+ deploy/frontend.Dockerfile     |  3 ++
+ frontend/src/root.tsx          |  4 +++
+ 5 files changed, 70 insertions(+), 1 deletion(-)
+
+diff --git a/deploy/Caddyfile b/deploy/Caddyfile
+index ed92108..95fb082 100644
+--- a/deploy/Caddyfile
++++ b/deploy/Caddyfile
+@@ -23,5 +23,11 @@ www.{$SITE_HOST} {
+ 		# Largest upload is a 10 MB import file.
+ 		max_size 12MB
+ 	}
+-	reverse_proxy api:4000
++	# The AI counsellor (only when its containers run; see docker-compose.prod.yml).
++	handle_path /counsellor/* {
++		reverse_proxy counsellor:8000
++	}
++	handle {
++		reverse_proxy api:4000
++	}
+ }
+diff --git a/deploy/docker-compose.prod.yml b/deploy/docker-compose.prod.yml
+index acda8f7..6154633 100644
+--- a/deploy/docker-compose.prod.yml
++++ b/deploy/docker-compose.prod.yml
+@@ -99,6 +99,8 @@ services:
+       dockerfile: ../deploy/frontend.Dockerfile
+       args:
+         VITE_API_URL: https://${API_HOST}
++        # The AI counsellor chat window (off when empty). Hidden from visitors unless they open the site with ?ai=1.
++        VITE_COUNSELLOR_WIDGET_URL: ${COUNSELLOR_WIDGET_URL:-}
+     image: brightpath-frontend:latest
+     restart: unless-stopped
+     environment:
+@@ -132,6 +134,52 @@ services:
+     mem_limit: 128m
+     logging: *logging
+ 
++  # AI counsellor (separate repo: sufipvt/AI-COUNSELLOR, cloned next to this one as ../../ai-counsellor).
++  # Off until COMPOSE_PROFILES includes "counsellor". Served at https://API_HOST/counsellor/ by Caddy.
++  # Its secrets (GROQ_API_KEY, GROQ_MODEL) go in deploy/counsellor.env.
++  counsellor:
++    profiles: ["counsellor"]
++    build:
++      context: ${COUNSELLOR_DIR:-../../ai-counsellor}
++    image: brightpath-counsellor:latest
++    restart: unless-stopped
++    env_file:
++      - path: counsellor.env
++        required: false
++    environment:
++      REDIS_HOST: counsellor-redis
++      REDIS_PORT: "6379"
++      # College questions use the live API inside the Docker network.
++      COLLEGE_API_URL: http://api:4000
++      SITE_URL: https://${SITE_HOST}
++      ALLOWED_ORIGINS: https://${SITE_HOST},https://www.${SITE_HOST},https://${API_HOST}
++      ROOT_PATH: /counsellor
++    volumes:
++      - counsellor_chroma:/app/chroma_db
++      - counsellor_models:/app/.cache/huggingface
++    depends_on:
++      api:
++        condition: service_started
++      counsellor-redis:
++        condition: service_healthy
++    mem_limit: 2g
++    logging: *logging
++
++  # Redis Stack (vector search) for the counsellor's caches; separate from the site's Redis, which must stay noeviction.
++  counsellor-redis:
++    profiles: ["counsellor"]
++    image: redis/redis-stack:7.4.0-v2
++    restart: unless-stopped
++    volumes:
++      - counsellor_redis:/data
++    healthcheck:
++      test: ["CMD", "redis-cli", "ping"]
++      interval: 10s
++      timeout: 5s
++      retries: 10
++    mem_limit: 256m
++    logging: *logging
++
+   # Monitoring agent: ships metrics and logs to Grafana Cloud (docs/deploy/runbook.md, "Monitoring").
+   # Off until COMPOSE_PROFILES=monitoring and the GRAFANA_CLOUD_* values are set in .env.
+   alloy:
+@@ -167,3 +215,6 @@ volumes:
+   redis_data:
+   caddy_data:
+   caddy_config:
++  counsellor_chroma:
++  counsellor_models:
++  counsellor_redis:
+diff --git a/deploy/env.prod.example b/deploy/env.prod.example
+index b6a905c..f5a716d 100644
+--- a/deploy/env.prod.example
++++ b/deploy/env.prod.example
+@@ -75,3 +75,8 @@ NEWS_CONTACT_EMAIL=admin@example.com
+ # ---- One-time: first admin (`bun run admin:bootstrap`). Remove these lines afterwards. ----
+ # ADMIN_BOOTSTRAP_EMAIL=owner@example.com
+ # ADMIN_BOOTSTRAP_PASSWORD=at-least-12-characters
++
++# AI counsellor (test). Turn on with COMPOSE_PROFILES=counsellor (add ",monitoring" if that is on too),
++# put GROQ_API_KEY and GROQ_MODEL in deploy/counsellor.env, and set the chat window address below.
++# The window shows only to people who open the site with ?ai=1 once.
++# COUNSELLOR_WIDGET_URL=https://api.mbbspathfinder.com/counsellor/widget.js
+diff --git a/deploy/frontend.Dockerfile b/deploy/frontend.Dockerfile
+index 1a9d2ba..f7644c8 100644
+--- a/deploy/frontend.Dockerfile
++++ b/deploy/frontend.Dockerfile
+@@ -12,6 +12,9 @@ COPY . .
+ ARG VITE_API_URL
+ RUN test -n "$VITE_API_URL" || (echo "VITE_API_URL build argument is required" && exit 1)
+ ENV VITE_API_URL=$VITE_API_URL
++# Optional: the AI counsellor chat window script. Empty = no chat window.
++ARG VITE_COUNSELLOR_WIDGET_URL=""
++ENV VITE_COUNSELLOR_WIDGET_URL=$VITE_COUNSELLOR_WIDGET_URL
+ RUN bun run build
+ 
+ FROM oven/bun:1.3.13 AS deps
+diff --git a/frontend/src/root.tsx b/frontend/src/root.tsx
+index 81ad9c7..32e38f9 100644
+--- a/frontend/src/root.tsx
++++ b/frontend/src/root.tsx
+@@ -121,6 +121,9 @@ export async function loader({ request, url, context }: Route.LoaderArgs) {
+ export type PublicRootData = Extract<Awaited<ReturnType<typeof loader>>, { admin: false }>
+ export type SiteConfig = PublicRootData['siteConfig']
+ 
++/** The AI counsellor chat window (test). Empty = not loaded. It stays hidden unless the visitor opened the site with ?ai=1. */
++const COUNSELLOR_WIDGET_URL: string = import.meta.env.VITE_COUNSELLOR_WIDGET_URL ?? ''
++
+ export function Layout({ children }: { children: React.ReactNode }) {
+   const error = useRouteError()
+   const root = useRouteLoaderData<typeof loader>('root')
+@@ -140,6 +143,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
+         {children}
+         <ScrollRestoration />
+         <Scripts />
++        {COUNSELLOR_WIDGET_URL && !root?.admin ? <script src={COUNSELLOR_WIDGET_URL} defer /> : null}
+       </body>
+     </html>
+   )
+-- 
+2.43.0
+
