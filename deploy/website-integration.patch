@@ -1,4 +1,4 @@
-From 41b7c94f70341e8b223cd691141a22746d3eac54 Mon Sep 17 00:00:00 2001
+From 67596389eced1fa1e66a63369337eb77995ea831 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 21:27:40 +0000
 Subject: [PATCH] Add the AI counsellor (test) to the production stack and the
@@ -16,8 +16,8 @@ Claude-Session: https://claude.ai/code/session_01WaokyHaJ6sPyZCdbSCbLKd
  deploy/docker-compose.prod.yml | 51 ++++++++++++++++++++++++++++++++++
  deploy/env.prod.example        |  5 ++++
  deploy/frontend.Dockerfile     |  3 ++
- frontend/src/root.tsx          |  4 +++
- 5 files changed, 70 insertions(+), 1 deletion(-)
+ frontend/src/root.tsx          | 11 ++++++++
+ 5 files changed, 77 insertions(+), 1 deletion(-)
 
 diff --git a/deploy/Caddyfile b/deploy/Caddyfile
 index ed92108..95fb082 100644
@@ -137,10 +137,18 @@ index 1a9d2ba..f7644c8 100644
  
  FROM oven/bun:1.3.13 AS deps
 diff --git a/frontend/src/root.tsx b/frontend/src/root.tsx
-index 81ad9c7..32e38f9 100644
+index 81ad9c7..b298769 100644
 --- a/frontend/src/root.tsx
 +++ b/frontend/src/root.tsx
-@@ -121,6 +121,9 @@ export async function loader({ request, url, context }: Route.LoaderArgs) {
+@@ -20,6 +20,7 @@ import { CoverBar } from './components/site/CoverBar'
+ import { SiteFooter } from './components/site/SiteFooter'
+ import { TabBar } from './components/site/TabBar'
+ import { tabBarItems } from './components/site/tabs'
++import { whatsappHref } from './components/site/config'
+ import { SampleBand, TopBar } from './components/site/TopBar'
+ import { CLOSED_NAVIGATION } from './data/navigation'
+ import { exploreContext, exploreLoaderFor, getNavigation, lazyExplore } from './data/navigation.server'
+@@ -121,6 +122,9 @@ export async function loader({ request, url, context }: Route.LoaderArgs) {
  export type PublicRootData = Extract<Awaited<ReturnType<typeof loader>>, { admin: false }>
  export type SiteConfig = PublicRootData['siteConfig']
  
@@ -150,11 +158,17 @@ index 81ad9c7..32e38f9 100644
  export function Layout({ children }: { children: React.ReactNode }) {
    const error = useRouteError()
    const root = useRouteLoaderData<typeof loader>('root')
-@@ -140,6 +143,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
+@@ -140,6 +144,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
          {children}
          <ScrollRestoration />
          <Scripts />
-+        {COUNSELLOR_WIDGET_URL && !root?.admin ? <script src={COUNSELLOR_WIDGET_URL} defer /> : null}
++        {COUNSELLOR_WIDGET_URL && root?.admin === false ? (
++          <script
++            src={COUNSELLOR_WIDGET_URL}
++            data-contact={whatsappHref(root.siteConfig.contact.whatsapp ?? root.siteConfig.contact.phone) ?? '/'}
++            defer
++          />
++        ) : null}
        </body>
      </html>
    )

@@ -9,7 +9,7 @@
                        (it is remembered in this browser; ?ai=0 hides it again). Visitors never see it.
     data-mode="all"    the chat button shows to every visitor.
     data-api="..."     where the counsellor runs; by default the folder this file was loaded from.
-    data-contact="..." the page for "talk to a counsellor" (default /enquiries).
+    data-contact="..." where "Talk to a counsellor" goes (the website passes its WhatsApp link).
 */
 (function () {
   "use strict";
@@ -19,7 +19,7 @@
   var script = document.currentScript;
   var mode = (script && script.getAttribute("data-mode")) || "test";
   var api = (script && script.getAttribute("data-api")) || (script ? script.src.replace(/\/widget\.js(\?.*)?$/, "") : "");
-  var contactUrl = (script && script.getAttribute("data-contact")) || "/enquiries";
+  var contactUrl = (script && script.getAttribute("data-contact")) || "/";
   var KEY = "bp-ai-test";
 
   // ---- Test mode: show only to people who opened the site with ?ai=1 ----
@@ -204,7 +204,8 @@
       .then(function (body) {
         var html = format(body.answer || "Sorry, I have no answer for that.");
         if (body.handoff_required) {
-          html += '<a class="bpc-cta" href="' + escapeHtml(contactUrl) + '">Talk to a counsellor</a>';
+          var external = /^https?:/.test(contactUrl) ? ' target="_blank" rel="noopener"' : "";
+          html += '<a class="bpc-cta" href="' + escapeHtml(contactUrl) + '"' + external + ">Talk to a counsellor</a>";
         }
         typing.innerHTML = html;
       })
