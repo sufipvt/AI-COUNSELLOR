@@ -49,6 +49,9 @@
     ".bpc-msg{max-width:92%;padding:10px 12px;border-radius:8px;white-space:normal;word-wrap:break-word}",
     ".bpc-msg p{margin:0 0 6px}.bpc-msg p:last-child{margin:0}.bpc-msg ul{margin:4px 0 6px;padding-left:18px}",
     ".bpc-msg a{color:var(--violet,#4a3a8f)}",
+    ".bpc-table{border-collapse:collapse;margin:6px 0;font-size:13px;width:100%}",
+    ".bpc-table th,.bpc-table td{border:1px solid var(--bpc-line);padding:4px 6px;text-align:left}",
+    ".bpc-table th{background:var(--paper,#eef3ef);font-weight:650}",
     ".bpc-bot{align-self:flex-start;background:#fff;border:1px solid var(--bpc-line)}",
     ".bpc-user{align-self:flex-end;background:var(--paper-2,#e2ebe5)}",
     ".bpc-note{font-size:12px;color:var(--bpc-muted)}",
@@ -118,12 +121,26 @@
     });
   }
 
-  // Small, safe Markdown: paragraphs, "- " lists, **bold**, links.
+  // Small, safe Markdown: paragraphs, "- " lists, tables, **bold**, links.
   function format(text) {
     var html = "";
     var inList = false;
+    var inTable = false;
     escapeHtml(text || "").split(/\n/).forEach(function (raw) {
       var line = raw.trim();
+      if (/^\|.*\|$/.test(line)) {
+        if (/^\|[\s:|-]+\|$/.test(line)) return; // the |---|---| line under the header
+        var cells = line.slice(1, -1).split("|").map(function (c) { return c.trim().replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"); });
+        if (!inTable) {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += '<table class="bpc-table"><tr>' + cells.map(function (c) { return "<th>" + c + "</th>"; }).join("") + "</tr>";
+          inTable = true;
+        } else {
+          html += "<tr>" + cells.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>";
+        }
+        return;
+      }
+      if (inTable) { html += "</table>"; inTable = false; }
       line = line
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
@@ -138,6 +155,7 @@
       if (line) html += "<p>" + line.replace(/^#+\s*/, "") + "</p>";
     });
     if (inList) html += "</ul>";
+    if (inTable) html += "</table>";
     return html;
   }
 
