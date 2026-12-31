@@ -392,6 +392,32 @@ def choose_fetch(state: CounsellorState):
     else:
         return "fetch_docs"
 
+NMC_APPROVED = re.compile(
+    r"(?:nmc|mci|who)[\s\u2010-\u2015-]*(?:approved|approval|recogni[sz]ed|recognition)",
+    re.IGNORECASE,
+)
+
+FOREIGN_NOTE = (
+    "NMC does not approve or recognise foreign colleges. What matters is whether "
+    "the college is listed in WDOMS and meets the NMC 2021 rules (course length, "
+    "English teaching, internship)."
+)
+
+
+def fix_foreign_wording(answer):
+    """Drop sentences with 'NMC approved' wording from answers about foreign colleges."""
+    if not NMC_APPROVED.search(answer):
+        return answer
+    lines = []
+    for line in answer.split("\n"):
+        sentences = re.split(r"(?<=[.!?])\s+", line)
+        kept = [x for x in sentences if not NMC_APPROVED.search(x)]
+        if kept or not line.strip():
+            lines.append(" ".join(kept))
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return FOREIGN_NOTE + "\n\n" + cleaned
+
+
 def write_answer(state: CounsellorState):
     """Generate an answer using retrieved evidence."""
 
@@ -408,6 +434,10 @@ def write_answer(state: CounsellorState):
         state.question,
         state.facts
     )
+
+    # A foreign college is never "NMC approved" (NMC does not approve foreign colleges).
+    if '"type": "Foreign college"' in state.facts:
+        answer = fix_foreign_wording(answer)
 
     # Clearly identify simulated API information.
     if state.source == "SIMULATED_API":

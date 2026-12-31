@@ -68,3 +68,10 @@ def test_api_down_hands_off(monkeypatch):
     monkeypatch.setattr(nodes, "fetch_college_data", boom)
     state = nodes.check_evidence(nodes.fetch_tools(CounsellorState(question="AIIMS Jodhpur seats")))
     assert state.handoff_required and not state.evidence_found
+
+
+def test_foreign_college_never_nmc_approved():
+    out = nodes.fix_foreign_wording("Kazan State Medical University is not NMC-approved. It is listed in WDOMS.")
+    assert "approved" not in out.lower().replace("nmc does not approve", "")
+    assert out.startswith("NMC does not approve")
+    assert nodes.fix_foreign_wording("It is listed in WDOMS.") == "It is listed in WDOMS."
