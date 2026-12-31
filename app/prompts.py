@@ -127,3 +127,18 @@ User Question:
 
 Answer:
 """
+
+
+CONDENSE_PROMPT = """You rewrite a student's latest message so it can be understood on its own.
+
+Use the conversation to fill in what the latest message refers to: the college name,
+the country, the exam, the category. Keep the student's meaning and wording otherwise.
+If the latest message already stands on its own, or is a new topic, return it unchanged.
+Never answer the question. Return only the rewritten question, on one line.
+
+Conversation:
+{history}
+
+Latest message: {question}
+
+Standalone question:"""

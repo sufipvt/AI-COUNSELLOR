@@ -75,3 +75,22 @@ def test_foreign_college_never_nmc_approved():
     assert "approved" not in out.lower().replace("nmc does not approve", "")
     assert out.startswith("NMC does not approve")
     assert nodes.fix_foreign_wording("It is listed in WDOMS.") == "It is listed in WDOMS."
+
+
+def test_follow_up_is_rewritten(monkeypatch):
+    class LLM:
+        def invoke(self, prompt):
+            assert "Student: KGMU seats" in prompt and "Latest message: and its fees?" in prompt
+            return types.SimpleNamespace(content="What are the fees at KGMU?\n")
+    monkeypatch.setattr(nodes, "llm", LLM())
+    state = nodes.clean_question(CounsellorState(
+        question=" and its fees? ",
+        history=[{"role": "user", "text": "KGMU seats"}, {"role": "bot", "text": "250 seats"}],
+    ))
+    assert state.question == "What are the fees at KGMU?"
+    assert state.original_question == "and its fees?"
+
+
+def test_no_history_no_rewrite(monkeypatch):
+    monkeypatch.setattr(nodes, "llm", None)
+    assert nodes.clean_question(CounsellorState(question="KGMU fees")).question == "KGMU fees"

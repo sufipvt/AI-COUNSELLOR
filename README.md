@@ -221,6 +221,12 @@ The service serves a self-contained chat window at `/widget.js` and a test page 
 
 By default (`data-mode="test"`) the chat button shows only to people who opened the site once with `?ai=1` (remembered in the browser; `?ai=0` hides it). `data-mode="all"` shows it to every visitor. `/chat` allows browser calls only from `ALLOWED_ORIGINS` and limits each visitor to `CHAT_RATE_LIMIT` questions per 10 minutes.
 
+### Conversations, limits and follow-ups
+
+- The chat window sends the last few turns, and a follow-up ("and its fees?") is rewritten into a standalone question before routing.
+- Every question and answer is saved in Redis for 90 days, with phone numbers and emails masked. Staff read them at `/admin/conversations?key=<COUNSELLOR_ADMIN_KEY>`.
+- `CHAT_DAILY_LIMIT` caps questions per day for the whole site; `CHAT_RATE_LIMIT` caps each visitor.
+
 ### Document index
 
 `python -m rag.build_index` builds the ChromaDB index from `data/documents/` (add `--force` to rebuild). The Docker image runs it on first start.
@@ -233,7 +239,6 @@ pytest tests/
 
 ## Current Limitations
 
-- Each question is answered on its own; the chatbot does not remember earlier messages.
 - The college data in `data/colleges.csv` is marked as research data and is not implemented as the live source.
 - Redis Stack is required for startup cache initialization.
 - ChromaDB vector data is local generated state and must be rebuilt or mounted for a deployment.

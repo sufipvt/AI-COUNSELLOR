@@ -4,7 +4,7 @@ import re
 from cache.faq.faq_cache import get_faq_answer
 from app.llm import llm
 from app.state import CounsellorState
-from app.prompts import ROUTE_PROMPT, ANSWER_PROMPT
+from app.prompts import ROUTE_PROMPT, ANSWER_PROMPT, CONDENSE_PROMPT
 from rag.generate_answers import generate_answer
 from rag.hybrid_retriever import retrieve_and_rerank
 from rag.reranker import check_relevance
@@ -18,8 +18,27 @@ from cache.dynamic.dynamic_cache import (
 from app.college_api import fetch_college_data, resolve_college as find_college
 
 def clean_question(state: CounsellorState):
-    "remove extra spaces"
+    """Tidy the question and, in a running chat, make a follow-up stand on its own
+    ("and its fees?" after a question about KGMU -> "What are the fees at KGMU?")."""
     state.question = state.question.strip()
+    state.original_question = state.question
+
+    turns = [t for t in (state.history or []) if isinstance(t, dict) and t.get("text")][-6:]
+    if not turns:
+        return state
+
+    history = "\n".join(
+        f"{'Student' if t.get('role') == 'user' else 'Counsellor'}: {str(t['text'])[:400]}"
+        for t in turns
+    )
+    try:
+        response = llm.invoke(CONDENSE_PROMPT.format(history=history, question=state.question))
+        rewritten = response.content.strip().splitlines()[0].strip().strip('"')
+        if 3 <= len(rewritten) <= 500:
+            state.question = rewritten
+    except Exception as error:
+        print(f"Could not rewrite the follow-up question: {error}")
+
     return state
 
 

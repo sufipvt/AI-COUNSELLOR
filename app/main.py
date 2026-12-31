@@ -5,10 +5,16 @@ from pathlib import Path
 from threading import Lock, Thread
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+import html
+import secrets
+from typing import List, Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
+
+from app import chat_log
 
 from app.college_api import list_colleges
 from app.graph import counsellor
@@ -69,8 +75,20 @@ def startup_event():
     Thread(target=preload, daemon=True).start()
 
 
+class Turn(BaseModel):
+    role: Literal["user", "bot"]
+    text: str = Field(max_length=4000)
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=2, max_length=500)
+    # Earlier turns of this chat (the window sends the last few), oldest first.
+    history: List[Turn] = Field(default_factory=list, max_length=12)
+    session_id: str = Field(default="", max_length=64)
+    page: str = Field(default="", max_length=300)
+
+
+ADMIN_KEY = os.getenv("COUNSELLOR_ADMIN_KEY", "")
 
 
 _hits = defaultdict(deque)
@@ -111,16 +129,40 @@ def health():
 def chat(request: ChatRequest, http_request: Request):
     check_rate_limit(client_ip(http_request))
 
+    if not chat_log.take_daily_slot():
+        raise HTTPException(
+            status_code=429,
+            detail="The AI counsellor has answered its limit of questions for today. "
+                   "Please try again tomorrow, or talk to a counsellor.",
+        )
+
+    entry = {
+        "session": request.session_id,
+        "page": request.page,
+        "question": request.question,
+    }
+
     try:
         result = counsellor.invoke({
-            "question": request.question
+            "question": request.question,
+            "history": [turn.model_dump() for turn in request.history[-6:]],
         })
     except Exception as error:
         print(f"Chat failed: {error}")
+        chat_log.save({**entry, "error": str(error)[:300]})
         raise HTTPException(
             status_code=503,
             detail="The counsellor could not answer just now. Please try again in a minute.",
         )
+
+    chat_log.save({
+        **entry,
+        "asked_as": result["question"] if result["question"] != request.question else "",
+        "answer": result["answer"],
+        "route": result["route"],
+        "college": result["college_id"],
+        "handoff": result["handoff_required"],
+    })
 
     return {
         "question": result["question"],
@@ -135,6 +177,67 @@ def chat(request: ChatRequest, http_request: Request):
         "data_category": result["data_category"],
         "source": result["source"]
     }
+
+
+# Staff page: what students asked and what the bot answered.
+# Open /admin/conversations?key=<COUNSELLOR_ADMIN_KEY>. Off while the key is not set.
+@app.get("/admin/conversations", include_in_schema=False)
+def conversations(
+    key: str = Query(default=""),
+    limit: int = Query(default=200, ge=1, le=2000),
+    handoff: bool = Query(default=False),
+):
+    if not ADMIN_KEY or not secrets.compare_digest(key, ADMIN_KEY):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    rows = chat_log.recent(limit=limit, only_handoff=handoff)
+    esc = html.escape
+
+    if rows is None:
+        body = "<p>The conversation log is not available (Redis is down).</p>"
+    elif not rows:
+        body = "<p>No conversations yet.</p>"
+    else:
+        items = []
+        for r in rows:
+            flags = []
+            if r.get("handoff"):
+                flags.append('<span class="flag">sent to counsellor</span>')
+            if r.get("error"):
+                flags.append('<span class="flag err">error</span>')
+            asked_as = f'<div class="meta">Understood as: {esc(r["asked_as"])}</div>' if r.get("asked_as") else ""
+            items.append(
+                "<article>"
+                f'<div class="meta">{esc(r.get("at", ""))} · {esc(r.get("route", "") or "-")}'
+                f'{" · " + esc(r["college"]) if r.get("college") else ""}'
+                f' · chat {esc(r.get("session", "")[:8])} · {esc(r.get("page", ""))} {" ".join(flags)}</div>'
+                f'<div class="q">{esc(r.get("question", ""))}</div>{asked_as}'
+                f'<div class="a">{esc(r.get("answer", "") or r.get("error", ""))}</div>'
+                "</article>"
+            )
+        body = "\n".join(items)
+
+    link = f"?key={esc(key)}&limit={limit}"
+    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>AI counsellor conversations</title>
+<style>
+body{{margin:0;font-family:system-ui,sans-serif;background:#eef3ef;color:#14203a}}
+main{{max-width:900px;margin:0 auto;padding:24px 16px}}
+article{{background:#fff;border:1px solid #cddcd4;border-radius:8px;padding:12px 14px;margin:0 0 10px}}
+.meta{{font-size:12px;color:#4f5b70;margin-bottom:4px}}
+.q{{font-weight:650;margin:4px 0}}
+.a{{white-space:pre-wrap;font-size:14px;color:#36435a}}
+.flag{{background:#f6efdc;border:1px solid #e6d9b3;border-radius:4px;padding:0 5px;margin-left:4px}}
+.err{{background:#fde8e6;border-color:#e8b4ae}}
+a{{color:#4a3a8f}}
+</style></head><body><main>
+<h1>AI counsellor conversations</h1>
+<p>Questions today: {chat_log.questions_today()} of {chat_log.DAILY_LIMIT}. Kept for {chat_log.LOG_DAYS} days; phone numbers and emails are hidden.</p>
+<p><a href="{link}">All</a> · <a href="{link}&handoff=true">Only sent to a counsellor</a></p>
+{body}
+</main></body></html>"""
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
 # The chat window the website loads with one <script> tag, and a page to try it on.

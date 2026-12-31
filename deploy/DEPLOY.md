@@ -1,71 +1,39 @@
-# Put the AI counsellor on mbbspathfinder.com (test mode)
+# AI counsellor on mbbspathfinder.com
 
-Updated 30 Dec 2026.
+Live since 31 Dec 2026 in test mode: the chat button shows only in a browser that opened the site once
+with `?ai=1` (`?ai=0` hides it). Served at https://api.mbbspathfinder.com/counsellor/
+(health: `/counsellor/health`).
 
-## What changed
+## Settings (deploy/counsellor.env on the VPS)
 
-**AI-COUNSELLOR repo**, branch `live-site-integration` (https://github.com/sufipvt/AI-COUNSELLOR/tree/live-site-integration):
-
-- The colleges node now uses the live website API instead of the mock college:
-  `GET /colleges` (to find the college), `GET /colleges/{slug}` (fees, seats, NMC recognition,
-  WDOMS, NMC 2021 rules, NMC alerts) and `GET /colleges/{slug}/closing-ranks` (cutoffs).
-- College names are matched against all 963 listed colleges: full names, short names, abbreviations
-  (AFMC, CMC, KGMU, MAMC), "GMC Nagpur"-style acronym plus city. When a name fits several colleges
-  (for example "AIIMS" or "JIPMER") the bot asks which one.
-- Every college answer ends with the college page link and the date the data was checked.
-- `/widget.js`: the chat window. `/`: a test page with the chat always on.
-- CORS (only the site may call it), 20 questions per visitor per 10 minutes.
-- `rag/build_index.py` builds the document index; Docker runs it on first start.
-
-**Website repo** (heyitsk/brightPath): `website-repo-ai-counsellor.patch` in this folder.
-Claude cannot push to that repo, so Kushagra applies it:
-
-```bash
-git checkout -b feat/ai-counsellor-test-widget
-git am /path/to/website-repo-ai-counsellor.patch
+```
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-20b
+COUNSELLOR_ADMIN_KEY=<a long random password for the staff page>
+CHAT_DAILY_LIMIT=500
 ```
 
-It adds the `counsellor` and `counsellor-redis` containers (off unless switched on), a Caddy route
-`https://api.mbbspathfinder.com/counsellor/`, and one script tag in the site that loads only when
-`COUNSELLOR_WIDGET_URL` is set.
+`deploy/.env`: `COMPOSE_PROFILES=counsellor` (plus `,monitoring` if used) and
+`COUNSELLOR_WIDGET_URL=https://api.mbbspathfinder.com/counsellor/widget.js`.
 
-## Deploy on the VPS
+## Updating the chatbot
 
-1. Clone the counsellor next to the website repo, on the new branch:
-   `git clone -b live-site-integration https://github.com/sufipvt/AI-COUNSELLOR ai-counsellor`
-   (so the folders are `.../brightPath` and `.../ai-counsellor`).
-2. Create `brightPath/deploy/counsellor.env`:
-   ```
-   GROQ_API_KEY=...
-   GROQ_MODEL=openai/gpt-oss-20b
-   ```
-3. In `brightPath/deploy/.env` add:
-   ```
-   COMPOSE_PROFILES=counsellor
-   COUNSELLOR_WIDGET_URL=https://api.mbbspathfinder.com/counsellor/widget.js
-   ```
-   (If monitoring is on, `COMPOSE_PROFILES=counsellor,monitoring`.)
-4. Rebuild and start: `docker compose -f docker-compose.prod.yml --env-file .env up -d --build`.
-   The first start downloads the models and builds the document index; give it a few minutes.
-   It needs about 2 GB of RAM.
-5. Check `https://api.mbbspathfinder.com/counsellor/health` says `ok`.
+After `website-build-from-github.patch` is merged in the website repo, every normal redeploy builds the
+chatbot from this repo's `main` branch on GitHub. Before that, run `git pull` in the server's
+`ai-counsellor` folder (switched to `main`) and redeploy.
 
-## Test it
+## Staff page
 
-- Open https://mbbspathfinder.com/?ai=1 once. The "Ask AI counsellor" button appears at the bottom
-  right and stays on in that browser. Visitors never see it. `?ai=0` hides it again.
-- Or open https://api.mbbspathfinder.com/counsellor/ (test page, chat always on).
-- Good questions to try: "What is the fee at AIIMS Delhi?", "KGMU closing rank",
-  "Is Kazan State Medical University listed in WDOMS?", "AIIMS fees" (should ask which AIIMS),
-  "What is FMGL?", "What are the NEET UG eligibility rules?".
+`https://api.mbbspathfinder.com/counsellor/admin/conversations?key=<COUNSELLOR_ADMIN_KEY>`:
+every question and answer of the last 90 days (phone numbers and emails hidden), today's count
+against the daily cap, and a filter for chats sent to a counsellor.
 
-## To show it to everyone later
+## Limits
 
-Change the script tag to `data-mode="all"` (in `frontend/src/root.tsx`) and rebuild the site.
+- 20 questions per visitor per 10 minutes (`CHAT_RATE_LIMIT`).
+- `CHAT_DAILY_LIMIT` questions per day for the whole site.
 
-## Known gaps
+## Going public
 
-- Colleges that are not yet marked ready in the admin are not in the API, so the bot says it cannot
-  find them.
-- AIIMS and many other colleges have no closing ranks on file yet; the bot says so.
-- The bot answers each question on its own (no memory of earlier messages yet).
+In the website repo, `frontend/src/root.tsx`: add `data-mode="all"` to the counsellor script tag, then
+redeploy. The TEST label goes away and every visitor sees the button.

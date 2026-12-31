@@ -100,6 +100,17 @@
   var send = root.querySelector(".bpc-send");
   var busy = false;
   var greeted = false;
+  var turns = []; // this chat so far, so follow-up questions ("and its fees?") make sense
+  var sessionId = "";
+  try {
+    sessionId = sessionStorage.getItem("bp-ai-session") || "";
+    if (!sessionId) {
+      sessionId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      sessionStorage.setItem("bp-ai-session", sessionId);
+    }
+  } catch (e) {
+    sessionId = Math.random().toString(36).slice(2);
+  }
 
   // Sit above the site's bottom tab bar on phones.
   function placeAboveTabBar() {
@@ -212,7 +223,12 @@
     fetch(api + "/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question }),
+      body: JSON.stringify({
+        question: question,
+        history: turns.slice(-6),
+        session_id: sessionId,
+        page: location.pathname,
+      }),
     })
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (body) {
@@ -221,7 +237,9 @@
         });
       })
       .then(function (body) {
-        var html = format(body.answer || "Sorry, I have no answer for that.");
+        var answer = body.answer || "Sorry, I have no answer for that.";
+        turns.push({ role: "user", text: question.slice(0, 500) }, { role: "bot", text: answer.slice(0, 1500) });
+        var html = format(answer);
         if (body.handoff_required) {
           var external = /^https?:/.test(contactUrl) ? ' target="_blank" rel="noopener"' : "";
           html += '<a class="bpc-cta" href="' + escapeHtml(contactUrl) + '"' + external + ">Talk to a counsellor</a>";

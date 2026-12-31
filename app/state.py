@@ -5,6 +5,10 @@ class CounsellorState(BaseModel):
 
     # User input
     question: str = ""
+    # Earlier turns of this chat, oldest first: [{"role": "user"|"bot", "text": "..."}]
+    history: list = []
+    # The question as the student typed it (question may be rewritten to stand alone)
+    original_question: str = ""
 
     # Routing
     route: str = ""
