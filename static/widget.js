@@ -60,7 +60,7 @@
     ".bpc-chip{border:1px solid var(--line,#a9bfb5);background:#fff;color:var(--bpc-ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;text-align:left}",
     ".bpc-chip:hover{border-color:var(--bpc-cover)}",
     ".bpc-form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--bpc-line);background:#fff}",
-    ".bpc-form textarea{flex:1;resize:none;min-height:44px;max-height:120px;padding:10px;border:1px solid var(--line,#a9bfb5);border-radius:4px;font:inherit;color:var(--bpc-ink)}",
+    ".bpc-form textarea{flex:1;resize:none;overflow-y:hidden;min-height:44px;max-height:120px;padding:10px;border:1px solid var(--line,#a9bfb5);border-radius:4px;font:inherit;color:var(--bpc-ink)}",
     ".bpc-send{min-width:64px;border:0;border-radius:4px;background:var(--bpc-cover);color:var(--bpc-cover-ink);font:inherit;font-weight:650;cursor:pointer}",
     ".bpc-send:disabled{opacity:.6;cursor:default}",
     ".bpc-foot{padding:6px 12px 10px;background:#fff;font-size:11px;color:var(--bpc-muted)}",
@@ -85,7 +85,7 @@
     '<button type="button" class="bpc-close" aria-label="Close chat">&times;</button></div>' +
     '<div class="bpc-log" aria-live="polite"></div>' +
     '<form class="bpc-form"><label class="bpc-sr" for="bpc-q" style="position:absolute;left:-9999px">Your question</label>' +
-    '<textarea id="bpc-q" rows="1" maxlength="500" placeholder="Ask about NEET, colleges, fees, NMC rules"></textarea>' +
+    '<textarea id="bpc-q" rows="1" maxlength="500" placeholder="Ask your question"></textarea>' +
     '<button type="submit" class="bpc-send">Send</button></form>' +
     '<div class="bpc-foot">AI answers can be wrong. Check important facts with a counsellor.</div>' +
     "</section>";
@@ -247,6 +247,12 @@
     var q = input.value;
     input.value = "";
     ask(q);
+  });
+  // Grow with the text, up to 120px; scroll only after that.
+  input.addEventListener("input", function () {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight + 2, 120) + "px";
+    input.style.overflowY = input.scrollHeight > 118 ? "auto" : "hidden";
   });
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey) {
