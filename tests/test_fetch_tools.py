@@ -94,3 +94,12 @@ def test_follow_up_is_rewritten(monkeypatch):
 def test_no_history_no_rewrite(monkeypatch):
     monkeypatch.setattr(nodes, "llm", None)
     assert nodes.clean_question(CounsellorState(question="KGMU fees")).question == "KGMU fees"
+
+
+def test_write_answer_fixes_foreign_wording(monkeypatch):
+    import json
+    monkeypatch.setattr(nodes, "generate_answer", lambda q, f: "Kazan is NMC approved. It is listed in WDOMS.")
+    facts = "Retrieved data:\n" + json.dumps(api.readable({"type": "Foreign college"}))
+    state = nodes.write_answer(CounsellorState(question="q", facts=facts))
+    assert state.answer.startswith("NMC does not approve")
+    assert "NMC approved" not in state.answer

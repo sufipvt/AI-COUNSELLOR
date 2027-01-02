@@ -24,9 +24,10 @@ chatbot from this repo's `main` branch on GitHub. Before that, run `git pull` in
 
 ## Staff page
 
-`https://api.mbbspathfinder.com/counsellor/admin/conversations?key=<COUNSELLOR_ADMIN_KEY>`:
-every question and answer of the last 90 days (phone numbers and emails hidden), today's count
-against the daily cap, and a filter for chats sent to a counsellor.
+`https://api.mbbspathfinder.com/counsellor/admin/conversations`: sign in with COUNSELLOR_ADMIN_KEY
+(the password is never put in the address; staff stay signed in for 12 hours). Shows every question
+and answer of the last 90 days (phone numbers and emails hidden), today's count against the daily cap,
+and a filter for chats sent to a counsellor. Chats older than 90 days are deleted from Redis.
 
 ## Limits
 

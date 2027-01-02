@@ -20,6 +20,8 @@
   var mode = (script && script.getAttribute("data-mode")) || "test";
   var api = (script && script.getAttribute("data-api")) || (script ? script.src.replace(/\/widget\.js(\?.*)?$/, "") : "");
   var contactUrl = (script && script.getAttribute("data-contact")) || "/";
+  // WhatsApp needs the country code: a 10-digit Indian number gets 91 in front.
+  contactUrl = contactUrl.replace(/^(https:\/\/wa\.me\/)(\d{10})$/, "$191$2");
   var KEY = "bp-ai-test";
 
   // ---- Test mode: show only to people who opened the site with ?ai=1 ----

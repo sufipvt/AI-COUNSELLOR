@@ -125,6 +125,7 @@ def has_usable_data(data):
         "not available",
         "unavailable",
         "not verified",
+        "not recorded",
         "unknown",
         "n/a",
         "na",
@@ -455,7 +456,7 @@ def write_answer(state: CounsellorState):
     )
 
     # A foreign college is never "NMC approved" (NMC does not approve foreign colleges).
-    if '"type": "Foreign college"' in state.facts:
+    if '"Type": "Foreign college"' in state.facts:
         answer = fix_foreign_wording(answer)
 
     # Clearly identify simulated API information.

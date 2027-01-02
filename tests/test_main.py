@@ -68,15 +68,42 @@ def test_daily_cap(client):
     assert r.status_code == 429 and "limit" in r.json()["detail"]
 
 
-def test_staff_page_needs_key(client):
-    assert client.get("/admin/conversations").status_code == 404
-    assert client.get("/admin/conversations?key=wrong").status_code == 404
+def test_staff_page_login(client):
     r = client.get("/admin/conversations?key=secret")
-    assert r.status_code == 200
+    assert r.status_code == 200 and "Sign in" in r.text and "&lt;b&gt;hi" not in r.text
+    r = client.post("/admin/login", data={"password": "wrong"}, follow_redirects=False)
+    assert "Wrong password" in r.text
+    r = client.post("/admin/login", data={"password": "secret"}, follow_redirects=False)
+    assert r.status_code == 303
+    cookie = r.cookies.get("bp_counsellor_admin")
+    assert cookie and "secret" not in cookie
+    r = client.get("/admin/conversations", cookies={"bp_counsellor_admin": cookie})
     assert "&lt;b&gt;hi&lt;/b&gt;" in r.text and "sent to counsellor" in r.text
+    r = client.get("/admin/conversations", cookies={"bp_counsellor_admin": "123.forged"})
+    assert "Sign in" in r.text
 
 
 def test_mask_personal():
     from app.chat_log import mask_personal
     assert mask_personal("call +91 98765 43210 or 9876543210, mail a.b@x.com") == "call [phone] or [phone], mail [email]"
     assert mask_personal("my rank is 45210 and score 585") == "my rank is 45210 and score 585"
+
+
+def test_chat_log_deletes_old_chats(monkeypatch):
+    import fakeredis
+    from app import chat_log
+    fake = fakeredis.FakeRedis()
+    monkeypatch.setattr(chat_log, "_client", fake)
+    monkeypatch.setattr(chat_log, "LOG_MAX", 3)
+
+    old = {"question": "old", "ts": int(__import__("time").time()) - 100 * 86400}
+    fake.lpush(chat_log.OLD_LOG_KEY, __import__("json").dumps(old))
+    chat_log.migrate_old_log()
+    assert not fake.exists(chat_log.OLD_LOG_KEY)
+    assert fake.zcard(chat_log.LOG_KEY) == 0  # older than 90 days: deleted, not hidden
+
+    for i in range(5):
+        chat_log.save({"question": f"q{i} call 9876543210"})
+    assert fake.zcard(chat_log.LOG_KEY) == 3
+    rows = chat_log.recent()
+    assert [r["question"] for r in rows] == ["q4 call [phone]", "q3 call [phone]", "q2 call [phone]"]

@@ -224,7 +224,7 @@ By default (`data-mode="test"`) the chat button shows only to people who opened 
 ### Conversations, limits and follow-ups
 
 - The chat window sends the last few turns, and a follow-up ("and its fees?") is rewritten into a standalone question before routing.
-- Every question and answer is saved in Redis for 90 days, with phone numbers and emails masked. Staff read them at `/admin/conversations?key=<COUNSELLOR_ADMIN_KEY>`.
+- Every question and answer is saved in Redis for 90 days, with phone numbers and emails masked. Staff sign in at `/admin/conversations` with `COUNSELLOR_ADMIN_KEY`; chats older than 90 days are deleted.
 - `CHAT_DAILY_LIMIT` caps questions per day for the whole site; `CHAT_RATE_LIMIT` caps each visitor.
 
 ### Document index

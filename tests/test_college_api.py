@@ -61,9 +61,17 @@ def test_fetch_college_data_india_fees(monkeypatch):
     result = api.fetch_college_data("gmc-nagpur", "FEES")
     assert result["college_id"] == "gmc-nagpur"
     assert result["data_category"] == "FEES"
-    assert result["data"]["fee"]["whole_course_fee_in_rupees"] == "INR 450,000"
-    assert result["data"]["college_page"].endswith("/colleges/gmc-nagpur")
-    assert result["data"]["nmc_alert"] == "NONE"
+    assert result["data"]["Fee"]["Whole course fee in rupees"] == "INR 450,000"
+    assert result["data"]["College page"].endswith("/colleges/gmc-nagpur")
+    assert result["data"]["NMC alert"] == "No NMC alert"
+
+
+def test_readable_has_no_codes():
+    out = api.readable({"nmc_2021_rule_by_rule": {"internship ok": False, "taught in English": True},
+                        "meets_nmc_2021_rules": "DOES_NOT_MEET", "seats": None, "wording_rule": "x"})
+    text = str(out)
+    for raw in ("_", "False", "True", "None", "DOES_NOT_MEET", "wording"):
+        assert raw not in text
 
 
 def test_fetch_college_data_missing(monkeypatch):

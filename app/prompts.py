@@ -116,7 +116,9 @@ FORMATTING RULES:
 - Do not append stray punctuation or characters.
 - Keep source attribution simple, e.g. (Source: MBBS Path Finder college database, checked 2026-11-20).
 - Write rupee amounts in lakh where natural, e.g. INR 24,50,000 (24.5 lakh).
-- Leave out facts that are null or "not recorded" instead of guessing them.
+- Leave out facts that are "Not recorded" instead of guessing them.
+- Never show database field names, codes or raw values (e.g. internship_ok, true, false, null,
+  DOES_NOT_MEET). Say it in plain words, e.g. "the internship does not meet the NMC rule".
 - For closing ranks, say which counselling (e.g. UP-DGME, MCC) and quota they are for, and the year.
 
 Retrieved Context:

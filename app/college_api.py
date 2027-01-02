@@ -304,10 +304,10 @@ def _recognition(college):
         out["listed_in_wdoms"] = wdoms.get("status")
         out["wdoms_checked_on"] = _date(wdoms.get("checkedAt"))
         out["meets_nmc_2021_rules"] = rules.get("status")
-        out["nmc_2021_details"] = {
-            "course_length_ok": rules.get("lengthOk"),
-            "taught_in_english": rules.get("englishOk"),
-            "internship_ok": rules.get("internshipOk"),
+        out["nmc_2021_rule_by_rule"] = {
+            "course is long enough (at least 54 months)": rules.get("lengthOk"),
+            "taught in English": rules.get("englishOk"),
+            "internship of at least 12 months at the same college": rules.get("internshipOk"),
         }
         out["nmc_2021_checked_on"] = _date(rules.get("checkedAt"))
         out["wording_rule"] = "A foreign college is never called 'NMC approved'. Say 'Listed in WDOMS' / 'Meets NMC 2021 rules'."
@@ -393,6 +393,46 @@ def _general(college):
     return out
 
 
+# Database codes written the way a student would say them.
+READABLE_VALUES = {
+    "LISTED": "Listed", "NOT_LISTED": "Not listed", "UNKNOWN": "Not recorded",
+    "MEETS": "Meets the rules", "DOES_NOT_MEET": "Does not meet the rules",
+    "NONE": "No NMC alert", "ADVISORY": "NMC advisory", "WARNING": "NMC warning",
+    "GOVERNMENT": "Government", "PRIVATE": "Private", "DEEMED": "Deemed university", "TRUST": "Trust",
+    "STATE": "State quota", "ALL_INDIA": "All India quota",
+    "ROUND_1": "Round 1", "ROUND_2": "Round 2", "ROUND_3": "Round 3", "MOP_UP": "Mop-up round",
+    "STRAY": "Stray vacancy round",
+}
+
+
+def _label(key):
+    words = str(key).replace("_", " ").split()
+    words = [{"nmc": "NMC", "wdoms": "WDOMS", "mbbs": "MBBS", "neet": "NEET", "faqs": "FAQs"}.get(w.lower(), w) for w in words]
+    text = " ".join(words)
+    return text[:1].upper() + text[1:]
+
+
+def readable(value):
+    """Plain words for the answer writer: no snake_case names, true/false or codes."""
+    if isinstance(value, dict):
+        return {
+            _label(key): readable(item)
+            for key, item in value.items()
+            if key != "wording_rule"
+        }
+    if isinstance(value, list):
+        return [readable(item) for item in value]
+    if value is True:
+        return "Yes"
+    if value is False:
+        return "No"
+    if value is None:
+        return "Not recorded"
+    if isinstance(value, str):
+        return READABLE_VALUES.get(value, value)
+    return value
+
+
 CATEGORY_BUILDERS = {
     "FEES": lambda c: {"fee": _fee(c) or "Fee not on file yet."},
     "SEATS": _seats,
@@ -431,7 +471,7 @@ def fetch_college_data(college_id, data_category):
         "college_id": college["slug"],
         "college_name": college["name"],
         "data_category": data_category,
-        "data": data,
+        "data": readable(data),
         "source": SOURCE_NAME,
         "page_url": f"{SITE_URL}/colleges/{college['slug']}",
         "retrieved_at": time.strftime("%Y-%m-%d"),

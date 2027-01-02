@@ -5,13 +5,16 @@ from pathlib import Path
 from threading import Lock, Thread
 
 from dotenv import load_dotenv
+import hashlib
+import hmac
 import html
 import secrets
+from urllib.parse import parse_qs
 from typing import List, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app import chat_log
@@ -64,6 +67,8 @@ def startup_event():
         initialize_caches()
     except Exception as error:
         print(f"Cache start-up failed, continuing without Redis: {error}")
+
+    chat_log.migrate_old_log()
 
     # Load the college list in the background so the first college question is quick.
     def preload():
@@ -180,19 +185,103 @@ def chat(request: ChatRequest, http_request: Request):
 
 
 # Staff page: what students asked and what the bot answered.
-# Open /admin/conversations?key=<COUNSELLOR_ADMIN_KEY>. Off while the key is not set.
+# Open /admin/conversations and sign in with COUNSELLOR_ADMIN_KEY (off while it is not set).
+# The password is sent once in a form (never in the address) and a signed cookie keeps staff signed in.
+ADMIN_COOKIE = "bp_counsellor_admin"
+ADMIN_COOKIE_PATH = (os.getenv("ROOT_PATH", "").rstrip("/") + "/admin") or "/admin"
+ADMIN_SESSION_SECONDS = 12 * 3600
+
+
+def _admin_token(issued_at: int) -> str:
+    mac = hmac.new(ADMIN_KEY.encode(), f"admin:{issued_at}".encode(), hashlib.sha256).hexdigest()
+    return f"{issued_at}.{mac}"
+
+
+def _is_admin(request: Request) -> bool:
+    if not ADMIN_KEY:
+        return False
+    token = request.cookies.get(ADMIN_COOKIE, "")
+    issued, _, _ = token.partition(".")
+    if not issued.isdigit() or time.time() - int(issued) > ADMIN_SESSION_SECONDS:
+        return False
+    return secrets.compare_digest(token, _admin_token(int(issued)))
+
+
+STAFF_STYLE = """
+body{margin:0;font-family:system-ui,sans-serif;background:#eef3ef;color:#14203a}
+main{max-width:900px;margin:0 auto;padding:24px 16px}
+article{background:#fff;border:1px solid #cddcd4;border-radius:8px;padding:12px 14px;margin:0 0 10px}
+.meta{font-size:12px;color:#4f5b70;margin-bottom:4px}
+.q{font-weight:650;margin:4px 0}
+.a{white-space:pre-wrap;font-size:14px;color:#36435a}
+.flag{background:#f6efdc;border:1px solid #e6d9b3;border-radius:4px;padding:0 5px;margin-left:4px}
+.err{background:#fde8e6;border-color:#e8b4ae}
+a{color:#4a3a8f}
+form.login{background:#fff;border:1px solid #cddcd4;border-radius:8px;padding:20px;max-width:360px}
+input{font:inherit;padding:10px;border:1px solid #a9bfb5;border-radius:4px;width:100%;box-sizing:border-box;margin:6px 0 12px}
+button{font:inherit;font-weight:650;padding:10px 16px;border:0;border-radius:4px;background:#16244a;color:#eef2fa;cursor:pointer}
+.bad{color:#b3261e}
+"""
+
+
+def _staff_page(title: str, body: str) -> HTMLResponse:
+    page = (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
+        f"<title>{title}</title><style>{STAFF_STYLE}</style></head><body><main>{body}</main></body></html>"
+    )
+    return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+
+def _login_page(error: str = "") -> HTMLResponse:
+    message = f'<p class="bad">{html.escape(error)}</p>' if error else ""
+    return _staff_page("Staff sign in", (
+        "<h1>AI counsellor: staff sign in</h1>"
+        f'{message}<form class="login" method="post" action="login">'
+        '<label for="pw">Password</label>'
+        '<input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>'
+        "<button type=\"submit\">Sign in</button></form>"
+    ))
+
+
+@app.post("/admin/login", include_in_schema=False)
+async def admin_login(request: Request):
+    if not ADMIN_KEY:
+        raise HTTPException(status_code=404, detail="Not found")
+    check_rate_limit(client_ip(request))
+    form = parse_qs((await request.body()).decode("utf-8", "replace"))
+    password = (form.get("password") or [""])[0]
+    if not secrets.compare_digest(password.encode(), ADMIN_KEY.encode()):
+        return _login_page("Wrong password.")
+    response = RedirectResponse("conversations", status_code=303)
+    response.set_cookie(
+        ADMIN_COOKIE, _admin_token(int(time.time())), max_age=ADMIN_SESSION_SECONDS,
+        path=ADMIN_COOKIE_PATH, httponly=True, secure=request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto") == "https", samesite="strict",
+    )
+    return response
+
+
+@app.post("/admin/logout", include_in_schema=False)
+def admin_logout():
+    response = RedirectResponse("conversations", status_code=303)
+    response.delete_cookie(ADMIN_COOKIE, path=ADMIN_COOKIE_PATH)
+    return response
+
+
 @app.get("/admin/conversations", include_in_schema=False)
 def conversations(
-    key: str = Query(default=""),
+    request: Request,
     limit: int = Query(default=200, ge=1, le=2000),
     handoff: bool = Query(default=False),
 ):
-    if not ADMIN_KEY or not secrets.compare_digest(key, ADMIN_KEY):
+    if not ADMIN_KEY:
         raise HTTPException(status_code=404, detail="Not found")
+    if not _is_admin(request):
+        return _login_page()
 
     rows = chat_log.recent(limit=limit, only_handoff=handoff)
     esc = html.escape
-
     if rows is None:
         body = "<p>The conversation log is not available (Redis is down).</p>"
     elif not rows:
@@ -217,27 +306,15 @@ def conversations(
             )
         body = "\n".join(items)
 
-    link = f"?key={esc(key)}&limit={limit}"
-    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>AI counsellor conversations</title>
-<style>
-body{{margin:0;font-family:system-ui,sans-serif;background:#eef3ef;color:#14203a}}
-main{{max-width:900px;margin:0 auto;padding:24px 16px}}
-article{{background:#fff;border:1px solid #cddcd4;border-radius:8px;padding:12px 14px;margin:0 0 10px}}
-.meta{{font-size:12px;color:#4f5b70;margin-bottom:4px}}
-.q{{font-weight:650;margin:4px 0}}
-.a{{white-space:pre-wrap;font-size:14px;color:#36435a}}
-.flag{{background:#f6efdc;border:1px solid #e6d9b3;border-radius:4px;padding:0 5px;margin-left:4px}}
-.err{{background:#fde8e6;border-color:#e8b4ae}}
-a{{color:#4a3a8f}}
-</style></head><body><main>
-<h1>AI counsellor conversations</h1>
-<p>Questions today: {chat_log.questions_today()} of {chat_log.DAILY_LIMIT}. Kept for {chat_log.LOG_DAYS} days; phone numbers and emails are hidden.</p>
-<p><a href="{link}">All</a> · <a href="{link}&handoff=true">Only sent to a counsellor</a></p>
-{body}
-</main></body></html>"""
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    link = f"?limit={limit}"
+    return _staff_page("AI counsellor conversations", (
+        "<h1>AI counsellor conversations</h1>"
+        f"<p>Questions today: {chat_log.questions_today()} of {chat_log.DAILY_LIMIT}. "
+        f"Kept for {chat_log.LOG_DAYS} days, then deleted; phone numbers and emails are hidden.</p>"
+        f'<p><a href="{link}">All</a> · <a href="{link}&handoff=true">Only sent to a counsellor</a></p>'
+        '<form method="post" action="logout"><button type="submit">Sign out</button></form><br>'
+        f"{body}"
+    ))
 
 
 # The chat window the website loads with one <script> tag, and a page to try it on.
